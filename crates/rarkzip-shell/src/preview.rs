@@ -4,7 +4,7 @@
 //! `ShellEx\{8895b1c6-...}`。DLL 同时导出标准 DllGetClassObject 等入口。
 
 #[cfg(windows)]
-mod imp {
+pub(crate) mod imp {
     use std::cell::RefCell;
     use std::ffi::c_void;
     use std::path::{Path, PathBuf};
@@ -424,6 +424,9 @@ mod imp {
         let Some(path) = module_path() else {
             return E_FAIL;
         };
+        // 只注册缩略图 COM 类；扩展名 handler 由设置页显式启用，
+        // 保持“默认关闭”的一致性。
+        let _ = crate::thumbnail::imp::register_thumbnail_clsid(&path);
         match register_preview_handler(&path) {
             Ok(()) => S_OK,
             Err(_) => E_FAIL,
@@ -431,6 +434,7 @@ mod imp {
     }
 
     fn unregister_from_module() -> HRESULT {
+        let _ = crate::thumbnail::imp::unregister_thumbnail_handler();
         match unregister_preview_handler() {
             Ok(()) => S_OK,
             Err(_) => E_FAIL,
@@ -449,6 +453,9 @@ mod imp {
         if unsafe { *rclsid } == crate::context_menu::context_menu_clsid() {
             let factory = crate::context_menu::context_menu_factory();
             return unsafe { factory.query(riid, ppv) };
+        }
+        if let Some(result) = crate::thumbnail::imp::class_object(unsafe { &*rclsid }, riid, ppv) {
+            return result;
         }
         if unsafe { *rclsid } != preview_clsid() {
             return CLASS_E_CLASSNOTAVAILABLE;

@@ -33,4 +33,17 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
 ] }
+image = { version = "0.25.9", default-features = false, features = [
+    "bmp",
+    "gif",
+    "ico",
+    "jpeg",
+    "png",
+    "tiff",
+    "webp",
+] }
+tempfile = "3.27.0"
+
+[target.'cfg(windows)'.dev-dependencies]
+zip = "7.3.0"
 

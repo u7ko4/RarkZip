@@ -16,6 +16,8 @@ mod context_menu;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
+mod thumbnail;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]
@@ -27,6 +29,11 @@ pub use context_menu::{
 pub use preview::{
     preview_clsid, preview_clsid_string, preview_handler_installed, register_preview_handler,
     unregister_preview_handler,
+};
+#[cfg(windows)]
+pub use thumbnail::{
+    register_thumbnail_handler, thumbnail_clsid, thumbnail_clsid_string,
+    thumbnail_handler_installed, unregister_thumbnail_handler, THUMBNAIL_FORMATS,
 };
 
 /// 注册表写入范围。
