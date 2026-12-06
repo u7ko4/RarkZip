@@ -230,12 +230,14 @@ impl Palette {
             text: color(0x1A1C21),
             sub: color(0x5A6270),
             muted: color(0x878E9B),
-            accent: color(0x0F6CBD),
-            accent_hover: color(0x0C5CA3),
-            accent_active: color(0x0A4E8A),
+            // 主色 #2F6FED，hover/active 按同比例压暗，soft/softer 是它的
+            // 浅色底纹（选中态与表格行悬停）。
+            accent: color(0x2F6FED),
+            accent_hover: color(0x2A63D8),
+            accent_active: color(0x2456BE),
             accent_text: color(0xFFFFFF),
-            accent_soft: color(0xE8F1FB),
-            accent_softer: color(0xF5F7FA),
+            accent_soft: color(0xE6EDFC),
+            accent_softer: color(0xF3F7FE),
             ok: color(0x1F7A4D),
             ok_soft: color(0xE7F4EC),
             warn: color(0x8A5A0B),
@@ -261,12 +263,13 @@ impl Palette {
             text: color(0xE8EAF0),
             sub: color(0xA0A7B4),
             muted: color(0x7D8492),
-            accent: color(0x6BA9E8),
-            accent_hover: color(0x8ABCF0),
-            accent_active: color(0x4E90CE),
-            accent_text: color(0x08131F),
-            accent_soft: color(0x1C3145),
-            accent_softer: color(0x1A2532),
+            // 暗色下把主色提亮降饱和，保证在深底上的对比度。
+            accent: color(0x88ADF5),
+            accent_hover: color(0xA3C0F7),
+            accent_active: color(0x6F9CF3),
+            accent_text: color(0x0A1430),
+            accent_soft: color(0x22304C),
+            accent_softer: color(0x20293C),
             ok: color(0x5DCAA5),
             ok_soft: color(0x123D34),
             warn: color(0xEBB35F),
@@ -290,9 +293,9 @@ impl Palette {
 
     pub fn for_skin(dark: bool, skin: Skin) -> Self {
         let mut palette = Self::from_dark(dark);
-        let (accent, hover, active, soft, _softer, text) = match (skin, dark) {
-            (Skin::Blue, false) => (0x0F6CBD, 0x0C5CA3, 0x0A4E8A, 0xE8F1FB, 0xF5F7FA, 0xFFFFFF),
-            (Skin::Blue, true) => (0x6BA9E8, 0x8ABCF0, 0x4E90CE, 0x1C3145, 0x1A2532, 0x08131F),
+        let (accent, hover, active, soft, softer, text) = match (skin, dark) {
+            (Skin::Blue, false) => (0x2F6FED, 0x2A63D8, 0x2456BE, 0xE6EDFC, 0xF3F7FE, 0xFFFFFF),
+            (Skin::Blue, true) => (0x88ADF5, 0xA3C0F7, 0x6F9CF3, 0x22304C, 0x20293C, 0x0A1430),
             (Skin::Emerald, false) => (0x0F6E56, 0x0B5A45, 0x094A39, 0xE1F5EE, 0xECF8F2, 0xFFFFFF),
             (Skin::Emerald, true) => (0x5DCAA5, 0x7BD9B8, 0x45B08C, 0x0B3B32, 0x0E2F27, 0x052E25),
             (Skin::Violet, false) => (0x6D4AA6, 0x5A3C8C, 0x4A3075, 0xF0EAF9, 0xF5F1FC, 0xFFFFFF),
@@ -308,13 +311,7 @@ impl Palette {
         palette.accent_hover = color(hover);
         palette.accent_active = color(active);
         palette.accent_soft = color(soft);
-        // 行悬停/浅色底纹统一走中性色，皮肤只影响强调色本身，
-        // 避免整页铺一层带色底纹。
-        palette.accent_softer = if dark {
-            color(0x1A2532)
-        } else {
-            color(0xF5F7FA)
-        };
+        palette.accent_softer = color(softer);
         palette.accent_text = color(text);
         palette
     }
