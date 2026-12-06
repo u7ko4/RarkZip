@@ -18,7 +18,7 @@ RarkZip combines everyday archive browsing and editing with smart extraction, ne
 - **Encryption workspace** — an independent window for file/folder encryption, text encryption, and JPEG steganography, with nine cipher choices, Argon2id key derivation, and compatible legacy containers.
 - **Signature workspace** — GnuPG-compatible signature creation and verification with local public and private keyrings; supports detached and clearsigned files.
 - **Safety first** — path traversal protection, unsafe link filtering, Mark-of-the-Web propagation, recycle-bin deletion, and optional AMSI scanning.
-- **Explorer integration** — file associations, single/multi-selection context menus, and an optional preview handler.
+- **Explorer integration** — file associations, single/multi-selection context menus, and optional preview and archive thumbnail handlers.
 - **Native desktop UI** — light/dark themes, accent colors, multiple windows, 20 interface languages, and high-DPI support.
 - **Headless CLI** — the same engine is available through `bx.exe` for scripts and automation.
 
@@ -53,7 +53,7 @@ Build outputs:
 
 - `target\release\rarkzip.exe` — desktop application
 - `target\release\bx.exe` — headless command-line interface
-- `target\release\rarkzip_shell.dll` — optional Explorer preview/context-menu extension
+- `target\release\rarkzip_shell.dll` — optional Explorer preview/thumbnail/context-menu extension
 
 To use Explorer integration, keep `rarkzip_shell.dll` in the same directory as `rarkzip.exe`.
 
@@ -77,7 +77,7 @@ bx.exe repair archive.zip
 bx.exe recover archive.zip --mask ?l?l?d?d
 ```
 
-Enable or update Explorer integration from **Settings → File Associations / Context Menu**, or run:
+Enable or update Explorer integration (context menu, preview handler, and archive thumbnails) from **Settings → File Associations / System Integration**, or run:
 
 ```powershell
 rarkzip.exe --cli shell install
@@ -90,7 +90,7 @@ crates/
   rarkzip-engine/   Archive engine, extraction, encryption, hashing, recovery
   rarkzip-gui/      GPUI desktop application
   rarkzip-cli/      bx command-line interface
-  rarkzip-shell/    Windows Explorer context menu and preview handler
+  rarkzip-shell/    Windows Explorer context menu, preview and thumbnail handlers
 ```
 
 ## Testing

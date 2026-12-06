@@ -18,7 +18,7 @@ RarkZip 提供归档浏览与编辑、智能解压、嵌套解压、密码管理
 - **加密工作台** — 独立窗口处理文件/文件夹加密、文本加密与 JPEG 隐写；支持 9 种算法、Argon2id 密钥派生，并兼容旧版容器。
 - **签名工作台** — GnuPG 兼容的签名生成与校验，使用本地公钥/私钥环；支持分离签名与明文签名。
 - **安全防护** — 阻止路径穿越，过滤不安全链接，传播 Mark-of-the-Web，删除走回收站，可选 AMSI 扫描。
-- **资源管理器集成** — 文件关联、单文件/多文件右键菜单、可选预览处理器。
+- **资源管理器集成** — 文件关联、单文件/多文件右键菜单、可选预览与压缩包缩略图处理器。
 - **原生桌面界面** — 浅色/深色主题、强调色、多窗口、20 种界面语言和高 DPI 支持。
 - **无头 CLI** — 通过 `bx.exe` 使用同一引擎，便于脚本和自动化。
 
@@ -53,7 +53,7 @@ cargo build --release --workspace
 
 - `target\release\rarkzip.exe` — 桌面主程序
 - `target\release\bx.exe` — 无头命令行工具
-- `target\release\rarkzip_shell.dll` — 可选的资源管理器预览/右键菜单扩展
+- `target\release\rarkzip_shell.dll` — 可选的资源管理器预览/缩略图/右键菜单扩展
 
 使用资源管理器集成时，请将 `rarkzip_shell.dll` 与 `rarkzip.exe` 放在同一目录。
 
@@ -77,7 +77,7 @@ bx.exe repair archive.zip
 bx.exe recover archive.zip --mask ?l?l?d?d
 ```
 
-可在 **设置 → 文件关联 / 右键菜单** 中启用或更新资源管理器集成，也可以运行：
+可在 **设置 → 文件关联 / 系统集成** 中启用或更新资源管理器集成（右键菜单、预览处理器与压缩包缩略图），也可以运行：
 
 ```powershell
 rarkzip.exe --cli shell install
@@ -90,7 +90,7 @@ crates/
   rarkzip-engine/   归档引擎、解压、加密、哈希与密码恢复
   rarkzip-gui/      GPUI 桌面界面
   rarkzip-cli/      bx 命令行工具
-  rarkzip-shell/    Windows 资源管理器右键菜单与预览处理器
+  rarkzip-shell/    Windows 资源管理器右键菜单、预览与缩略图处理器
 ```
 
 ## 测试
