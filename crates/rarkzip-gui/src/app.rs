@@ -188,7 +188,7 @@ impl SettingsPage {
             match self {
                 Self::General => "常规",
                 Self::Associations => "文件关联",
-                Self::ContextMenu => "右键菜单",
+                Self::ContextMenu => "系统集成",
                 Self::Extraction => "解压",
                 Self::Compression => "压缩",
                 Self::View => "外观",
@@ -2469,7 +2469,7 @@ fn extract_preview(
         overwrite: true,
         ..Default::default()
     };
-    rarkzip_engine::extract_archive(archive, &options, &rarkzip_engine::NoopSink)
+    rarkzip_engine::extract_archive_quiet(archive, &options, &rarkzip_engine::NoopSink)
         .map_err(|error| error.to_string())?;
     let extracted = dir.join(entry.replace('/', std::path::MAIN_SEPARATOR_STR));
     if extracted.exists() {

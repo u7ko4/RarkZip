@@ -18,9 +18,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use rarkzip_engine::{
-    create_archive, extract_archive, format_size, open_archive, ArchiveFormat, Codepage,
-    CreateOptions, EngineError, ExtractMode, ExtractOptions, OpenOptions, PasswordBook,
-    PasswordPrompt, Phase, ProgressSink, Settings, ZipAlgorithm,
+    create_archive, extract_archive, extract_archive_quiet, format_size, open_archive,
+    ArchiveFormat, Codepage, CreateOptions, EngineError, ExtractMode, ExtractOptions, OpenOptions,
+    PasswordBook, PasswordPrompt, Phase, ProgressSink, Settings, ZipAlgorithm,
 };
 
 use crate::components::*;
@@ -1105,7 +1105,7 @@ impl QuickView {
                 options.selected = Some(vec![conflict.entry_index]);
                 options.nested_depth = 0;
                 options.delete_archive = false;
-                match extract_archive(&archive, &options, &rarkzip_engine::NoopSink) {
+                match extract_archive_quiet(&archive, &options, &rarkzip_engine::NoopSink) {
                     Ok(outcome) => {
                         let source =
                             temp.join(conflict.name.replace('/', std::path::MAIN_SEPARATOR_STR));

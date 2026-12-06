@@ -1523,6 +1523,11 @@ impl MainView {
         let empty_keys = self.settings.integration.empty_verbs.clone();
         let cascade = self.settings.integration.cascade;
         let hide_icon = self.settings.integration.hide_icon;
+        let thumbnail_installed = rarkzip_shell::thumbnail_handler_installed();
+        let thumbnail_formats = self.settings.integration.thumbnail.formats.clone();
+        let thumbnail_prefer_cover = self.settings.integration.thumbnail.prefer_cover;
+        let thumbnail_skip_scanlation = self.settings.integration.thumbnail.skip_scanlation;
+        let thumbnail_natural_sort = self.settings.integration.thumbnail.natural_sort;
 
         let status_card = design::card(&palette)
             .flex()
@@ -1562,7 +1567,7 @@ impl MainView {
                             .text_size(crate::theme::font_px(14.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(palette.text)
-                            .child(self.localized("经典资源管理器菜单")),
+                            .child(self.localized("资源管理器右键菜单")),
                     )
                     .child(
                         div()
@@ -1740,7 +1745,7 @@ impl MainView {
             .collect();
         let extract_head = menu_group_head(
             &palette,
-            self.localized("解压菜单"),
+            self.localized("右键解压菜单"),
             self.localized("勾选后在压缩包的右键菜单中显示"),
             vec![
                 design::link_action(
@@ -1797,7 +1802,7 @@ impl MainView {
                 }),
             ));
         }
-        extract_rows.push(menu_check_row(
+        let preview_row = menu_check_row(
             &palette,
             "cm-extract-preview",
             preview_installed,
@@ -1851,7 +1856,7 @@ impl MainView {
                 }
                 cx.notify();
             }),
-        ));
+        );
         let extract_scope_row = menu_check_row(
             &palette,
             "cm-extract-any",
@@ -1876,7 +1881,7 @@ impl MainView {
             .collect();
         let compress_head = menu_group_head(
             &palette,
-            self.localized("压缩菜单"),
+            self.localized("右键压缩菜单"),
             self.localized("勾选后在文件 / 文件夹的右键菜单中显示"),
             vec![
                 design::link_action(
@@ -1975,8 +1980,8 @@ impl MainView {
 
         let other_head = menu_group_head(
             &palette,
-            self.localized("其它"),
-            self.localized("菜单的整体行为"),
+            self.localized("菜单行为"),
+            self.localized("右键菜单的整体行为"),
             Vec::new(),
         );
         let other_rows = vec![
@@ -2040,9 +2045,205 @@ impl MainView {
         ];
         let other_card = design::card(&palette).child(menu_grid(&palette, other_rows, 2));
 
+        let integration_head = menu_group_head(
+            &palette,
+            self.localized("预览与缩略图"),
+            self.localized("在资源管理器中预览压缩包内容，或用封面图片作为缩略图"),
+            Vec::new(),
+        );
+        let thumbnail_master = menu_check_row(
+            &palette,
+            "cm-thumbnail-enabled",
+            thumbnail_installed,
+            self.localized("启用压缩包缩略图"),
+            cx.listener(|this, _, _, cx| {
+                if rarkzip_shell::thumbnail_handler_installed() {
+                    match rarkzip_shell::unregister_thumbnail_handler() {
+                        Ok(()) => this.show_toast(
+                            this.localized("已停用压缩包缩略图"),
+                            ToastKind::Success,
+                            cx,
+                        ),
+                        Err(error) => this.show_toast(
+                            crate::i18n::tr_fmt(
+                                this.language,
+                                "停用缩略图处理器失败：{}",
+                                &[&error],
+                            ),
+                            ToastKind::Error,
+                            cx,
+                        ),
+                    }
+                } else {
+                    if this.settings.integration.thumbnail.formats.is_empty() {
+                        this.show_toast(
+                            this.localized("请至少选择一种缩略图格式"),
+                            ToastKind::Error,
+                            cx,
+                        );
+                        return;
+                    }
+                    let Some(dll) = shell_dll_path() else {
+                        this.show_toast(this.localized("无法定位程序目录"), ToastKind::Error, cx);
+                        return;
+                    };
+                    if !dll.is_file() {
+                        this.show_toast(
+                            crate::i18n::tr_fmt(
+                                this.language,
+                                "找不到缩略图处理器 DLL：{}",
+                                &[&dll.display()],
+                            ),
+                            ToastKind::Error,
+                            cx,
+                        );
+                        return;
+                    }
+                    let formats = this.settings.integration.thumbnail.formats.clone();
+                    match rarkzip_shell::register_thumbnail_handler(&dll, &formats) {
+                        Ok(()) => this.show_toast(
+                            this.localized("已启用压缩包缩略图"),
+                            ToastKind::Success,
+                            cx,
+                        ),
+                        Err(error) => this.show_toast(
+                            crate::i18n::tr_fmt(
+                                this.language,
+                                "注册缩略图处理器失败：{}",
+                                &[&error],
+                            ),
+                            ToastKind::Error,
+                            cx,
+                        ),
+                    }
+                }
+                cx.notify();
+            }),
+        );
+
+        let mut thumbnail_format_rows = Vec::new();
+        for (extension, label) in THUMBNAIL_FORMAT_LABELS.iter() {
+            let extension = extension.to_string();
+            let checked = thumbnail_formats
+                .iter()
+                .any(|item| item.eq_ignore_ascii_case(&extension));
+            thumbnail_format_rows.push(menu_check_row(
+                &palette,
+                format!("cm-thumbnail-format-{extension}"),
+                checked,
+                label,
+                cx.listener(move |this, _, _, cx| {
+                    let installed = rarkzip_shell::thumbnail_handler_installed();
+                    let position = this
+                        .settings
+                        .integration
+                        .thumbnail
+                        .formats
+                        .iter()
+                        .position(|item| item.eq_ignore_ascii_case(&extension));
+                    if installed
+                        && position.is_some()
+                        && this.settings.integration.thumbnail.formats.len() == 1
+                    {
+                        this.show_toast(
+                            this.localized("请至少保留一种缩略图格式"),
+                            ToastKind::Error,
+                            cx,
+                        );
+                        return;
+                    }
+                    if let Some(position) = position {
+                        this.settings.integration.thumbnail.formats.remove(position);
+                    } else {
+                        this.settings
+                            .integration
+                            .thumbnail
+                            .formats
+                            .push(extension.clone());
+                    }
+                    this.save_settings();
+                    if installed {
+                        let formats = this.settings.integration.thumbnail.formats.clone();
+                        if let Some(dll) = shell_dll_path() {
+                            if let Err(error) =
+                                rarkzip_shell::register_thumbnail_handler(&dll, &formats)
+                            {
+                                this.show_toast(
+                                    crate::i18n::tr_fmt(
+                                        this.language,
+                                        "更新缩略图设置失败：{}",
+                                        &[&error],
+                                    ),
+                                    ToastKind::Error,
+                                    cx,
+                                );
+                            }
+                        }
+                    }
+                    cx.notify();
+                }),
+            ));
+        }
+
+        let thumbnail_strategy_rows = vec![
+            menu_check_row(
+                &palette,
+                "cm-thumbnail-cover",
+                thumbnail_prefer_cover,
+                self.localized("优先使用封面图片"),
+                cx.listener(|this, _, _, cx| {
+                    this.settings.integration.thumbnail.prefer_cover =
+                        !this.settings.integration.thumbnail.prefer_cover;
+                    this.save_settings();
+                    cx.notify();
+                }),
+            ),
+            menu_check_row(
+                &palette,
+                "cm-thumbnail-skip",
+                thumbnail_skip_scanlation,
+                self.localized("跳过扫描组 / 宣传图"),
+                cx.listener(|this, _, _, cx| {
+                    this.settings.integration.thumbnail.skip_scanlation =
+                        !this.settings.integration.thumbnail.skip_scanlation;
+                    this.save_settings();
+                    cx.notify();
+                }),
+            ),
+            menu_check_row(
+                &palette,
+                "cm-thumbnail-sort",
+                thumbnail_natural_sort,
+                self.localized("按自然顺序选择第一张图片"),
+                cx.listener(|this, _, _, cx| {
+                    this.settings.integration.thumbnail.natural_sort =
+                        !this.settings.integration.thumbnail.natural_sort;
+                    this.save_settings();
+                    cx.notify();
+                }),
+            ),
+        ];
+
+        let integration_card = design::card(&palette)
+            .child(menu_grid(&palette, vec![preview_row], 1))
+            .child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line).flex_none())
+            .child(menu_grid(&palette, vec![thumbnail_master], 1))
+            .child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line).flex_none())
+            .child(menu_grid(&palette, thumbnail_format_rows, 2))
+            .child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line).flex_none())
+            .child(menu_grid(&palette, thumbnail_strategy_rows, 2));
+        let thumbnail_note = design::card_note(
+            &palette,
+            self.localized(
+                "缩略图由 rarkzip_shell.dll 生成；加密压缩包暂不支持，失败时会显示系统图标。",
+            ),
+        );
+
         let preview_note = design::card_note(
             &palette,
-            self.localized("预览处理器需要 rarkzip_shell.dll 与 rarkzip.exe 放在同一目录。"),
+            self.localized(
+                "预览与缩略图处理器需要 rarkzip_shell.dll 与 rarkzip.exe 放在同一目录。",
+            ),
         );
 
         div()
@@ -2064,6 +2265,9 @@ impl MainView {
             .child(empty_card)
             .child(other_head)
             .child(other_card)
+            .child(integration_head)
+            .child(integration_card)
+            .child(thumbnail_note)
             .child(preview_note)
             .into_any_element()
     }
@@ -2074,10 +2278,7 @@ impl MainView {
 
         // 一张卡承载全部格式，用分段头 + 分隔线区分类型；
         // 避免四张卡片叠在一起、每组再各自套一层圆角与边框。
-        let mut card = design::card(&palette)
-            .flex()
-            .flex_col()
-            .overflow_hidden();
+        let mut card = design::card(&palette).flex().flex_col().overflow_hidden();
 
         for (index, (name, extensions)) in ASSOCIATION_GROUPS.iter().enumerate() {
             let group_count = extensions.len();
@@ -2497,6 +2698,15 @@ impl MainView {
     }
 }
 
+/// 缩略图格式勾选项；key 必须与 `rarkzip_shell::THUMBNAIL_FORMATS` 一致。
+const THUMBNAIL_FORMAT_LABELS: &[(&str, &str)] = &[
+    ("zip", "ZIP"),
+    ("7z", "7Z"),
+    ("rar", "RAR"),
+    ("cbz", "CBZ"),
+    ("cbr", "CBR"),
+];
+
 const DOUBLE_CLICK_OPTIONS: &[(&str, &str, &str)] = &[
     (
         "open",
@@ -2806,7 +3016,11 @@ fn association_cell(
                 } else {
                     palette.line_strong
                 })
-                .bg(if selected { palette.accent } else { palette.card })
+                .bg(if selected {
+                    palette.accent
+                } else {
+                    palette.card
+                })
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2829,6 +3043,12 @@ fn association_cell(
             )
         })
         .into_any_element()
+}
+
+fn shell_dll_path() -> Option<std::path::PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|parent| parent.join("rarkzip_shell.dll")))
 }
 
 fn settings_page_icon(page: SettingsPage) -> IconName {
@@ -2855,7 +3075,7 @@ fn settings_page_subtitle(page: SettingsPage, language: Language) -> &'static st
                 "选择 RarkZip 作为压缩包的默认打开方式；注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择"
             }
             SettingsPage::ContextMenu => {
-                "管理 Windows 资源管理器右键菜单中 RarkZip 的入口与双击行为，更改即时生效"
+                "管理 Windows 资源管理器中的右键菜单、预览与缩略图集成，更改即时生效"
             }
             SettingsPage::Extraction => "控制解压行为与资源占用，所有更改即时生效",
             SettingsPage::Compression => "默认格式、压缩级别与排除规则",

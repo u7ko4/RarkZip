@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use rarkzip_engine::{
-    create_archive, extract_archive, verify_archive, ArchiveFormat, CreateOptions, ExtractMode,
-    ExtractOptions, HashAlgorithm, PasswordBook, ZipAlgorithm,
+    create_archive, extract_archive, extract_archive_quiet, verify_archive, ArchiveFormat,
+    CreateOptions, ExtractMode, ExtractOptions, HashAlgorithm, PasswordBook, ZipAlgorithm,
 };
 
 use super::*;
@@ -730,7 +730,7 @@ impl MainView {
             amsi_buffer_kb: 0,
         };
         let archive_path = archive.path.clone();
-        match extract_archive(&archive_path, &options, &rarkzip_engine::NoopSink) {
+        match extract_archive_quiet(&archive_path, &options, &rarkzip_engine::NoopSink) {
             Ok(_) => {}
             Err(error) => {
                 self.show_toast(
@@ -1890,7 +1890,7 @@ impl MainView {
                 overwrite: true,
                 ..Default::default()
             };
-            let result = extract_archive(&archive, &options, &rarkzip_engine::NoopSink)
+            let result = extract_archive_quiet(&archive, &options, &rarkzip_engine::NoopSink)
                 .map_err(|error| error.to_string())
                 .and_then(|_| {
                     let target = dir.join(entry.replace('/', std::path::MAIN_SEPARATOR_STR));
