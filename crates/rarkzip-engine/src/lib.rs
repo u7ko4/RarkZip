@@ -26,6 +26,7 @@ pub mod security;
 pub mod settings;
 pub mod sevenz_backend;
 pub mod sfx;
+mod shell_notify;
 pub mod sniff;
 pub mod tar_backend;
 pub mod util;
@@ -45,8 +46,8 @@ pub use edit::{
 };
 pub use error::{EngineError, Result};
 pub use extract::{
-    expand_selection, extract_archive, smart_target, ExtractMode, ExtractOptions, ExtractOutcome,
-    SmartTarget,
+    expand_selection, extract_archive, extract_archive_quiet, smart_target, ExtractMode,
+    ExtractOptions, ExtractOutcome, SmartTarget,
 };
 pub use format::{ArchiveFormat, Codepage};
 pub use hash::{
@@ -69,7 +70,7 @@ pub use repair::{repair_zip, RepairReport};
 pub use settings::{
     data_dir, passwords_path, settings_path, AdvancedSettings, CompressionSettings,
     ExtractionSettings, GeneralSettings, HashSettings, SecuritySettings, Settings,
-    SignatureSettings, UiSettings, ViewSettings,
+    SignatureSettings, ThumbnailSettings, UiSettings, ViewSettings, DEFAULT_THUMBNAIL_FORMATS,
 };
 pub use sfx::{create_sfx, detect_sfx, extract_sfx, SfxConfig, SfxInfo};
 pub use util::{format_ratio, format_size, format_unix_time};

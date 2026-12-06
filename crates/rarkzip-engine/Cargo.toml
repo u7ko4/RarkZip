@@ -39,7 +39,7 @@ thiserror = "2.0.21"
 trash = "5.2.9"
 unrar-ng = "0.7.7"
 walkdir = "2.5.0"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Antimalware"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Antimalware", "Win32_UI_Shell"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh64"] }
 xz2 = "0.1.7"
 zip = "7.3.0"

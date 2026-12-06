@@ -138,7 +138,37 @@ fn single_root(info: &ArchiveInfo) -> Option<String> {
     root
 }
 
+/// 解压归档；成功后通知资源管理器刷新目标目录。
 pub fn extract_archive(
+    path: &Path,
+    options: &ExtractOptions,
+    sink: &dyn ProgressSink,
+) -> Result<ExtractOutcome> {
+    let outcome = extract_archive_impl(path, options, sink)?;
+    crate::shell_notify::directory_updated(&outcome.dest);
+    if options.delete_archive {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            crate::shell_notify::directory_updated(parent);
+        }
+    }
+    Ok(outcome)
+}
+
+/// 与 [`extract_archive`] 相同，但不通知资源管理器。
+///
+/// 供预览、缩略图、重命名冲突等临时解压使用，避免刷新临时目录。
+pub fn extract_archive_quiet(
+    path: &Path,
+    options: &ExtractOptions,
+    sink: &dyn ProgressSink,
+) -> Result<ExtractOutcome> {
+    extract_archive_impl(path, options, sink)
+}
+
+fn extract_archive_impl(
     path: &Path,
     options: &ExtractOptions,
     sink: &dyn ProgressSink,

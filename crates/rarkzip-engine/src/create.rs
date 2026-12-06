@@ -103,7 +103,29 @@ struct Collected {
     mtime: Option<i64>,
 }
 
+/// 创建归档；成功后通知资源管理器刷新输出文件。
 pub fn create_archive(
+    sources: &[PathBuf],
+    dest: &Path,
+    options: &CreateOptions,
+    sink: &dyn ProgressSink,
+) -> Result<CreateOutcome> {
+    let outcome = create_archive_impl(sources, dest, options, sink)?;
+    crate::shell_notify::created(&outcome.dest);
+    if outcome.deleted_sources > 0 {
+        for source in sources {
+            if let Some(parent) = source
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                crate::shell_notify::directory_updated(parent);
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+fn create_archive_impl(
     sources: &[PathBuf],
     dest: &Path,
     options: &CreateOptions,
@@ -150,7 +172,7 @@ pub fn create_archive(
         inner.overwrite = true;
         inner.test_after = false;
         inner.delete_sources = false;
-        let payload = create_archive(sources, &temp, &inner, sink)?;
+        let payload = create_archive_impl(sources, &temp, &inner, sink)?;
         let result = crate::sfx::create_sfx(
             &temp,
             dest,
@@ -328,7 +350,7 @@ fn create_split_archive(
     inner.test_after = false;
     inner.delete_sources = false;
 
-    let payload = match create_archive(sources, &temp_archive, &inner, sink) {
+    let payload = match create_archive_impl(sources, &temp_archive, &inner, sink) {
         Ok(payload) => payload,
         Err(error) => {
             let _ = std::fs::remove_dir_all(to_extended(&temp_dir));

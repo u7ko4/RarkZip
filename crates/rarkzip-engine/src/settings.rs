@@ -331,7 +331,40 @@ impl Default for SignatureSettings {
     }
 }
 
-/// Windows 资源管理器集成：文件关联与右键菜单。
+/// 压缩包缩略图默认启用的格式（不含前导点）。
+///
+/// 与 `rarkzip_shell::THUMBNAIL_FORMATS` 共用，避免 Shell 与 GUI 各维护一份清单。
+pub const DEFAULT_THUMBNAIL_FORMATS: &[&str] = &["zip", "7z", "rar", "cbz", "cbr"];
+
+/// Windows 资源管理器缩略图：格式与选图策略。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThumbnailSettings {
+    /// 启用缩略图的扩展名（不含前导点）。
+    pub formats: Vec<String>,
+    /// 优先选择文件名含 `cover` 的图片。
+    pub prefer_cover: bool,
+    /// 跳过 credit/note/recruit/invite/logo 等扫描组/宣传图。
+    pub skip_scanlation: bool,
+    /// 按自然顺序（2.jpg 排在 10.jpg 前）选择第一张图片。
+    pub natural_sort: bool,
+}
+
+impl Default for ThumbnailSettings {
+    fn default() -> Self {
+        Self {
+            formats: DEFAULT_THUMBNAIL_FORMATS
+                .iter()
+                .map(|extension| extension.to_string())
+                .collect(),
+            prefer_cover: true,
+            skip_scanlation: false,
+            natural_sort: true,
+        }
+    }
+}
+
+/// Windows 资源管理器集成：文件关联、右键菜单与缩略图。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IntegrationSettings {
@@ -363,6 +396,9 @@ pub struct IntegrationSettings {
     pub hide_icon: bool,
     /// 禁用 RarkZip 经典右键菜单（文件关联保留）。
     pub disable_menu: bool,
+    /// 资源管理器缩略图选项。
+    #[serde(default)]
+    pub thumbnail: ThumbnailSettings,
 }
 
 impl Default for IntegrationSettings {
@@ -403,6 +439,7 @@ impl Default for IntegrationSettings {
             cascade: true,
             hide_icon: false,
             disable_menu: false,
+            thumbnail: ThumbnailSettings::default(),
         }
     }
 }
@@ -723,6 +760,32 @@ pub fn passwords_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbnail_defaults_cover_common_archive_formats() {
+        let thumbnail = ThumbnailSettings::default();
+        assert_eq!(
+            thumbnail.formats,
+            DEFAULT_THUMBNAIL_FORMATS
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(thumbnail.prefer_cover);
+        assert!(!thumbnail.skip_scanlation);
+        assert!(thumbnail.natural_sort);
+    }
+
+    #[test]
+    fn legacy_settings_without_thumbnail_use_defaults() {
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value["integration"]
+            .as_object_mut()
+            .unwrap()
+            .remove("thumbnail");
+        let settings: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(settings.integration.thumbnail, ThumbnailSettings::default());
+    }
 
     #[test]
     fn migrates_old_default_context_menu_verbs() {
