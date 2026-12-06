@@ -28,10 +28,18 @@ pub fn font_px(size: f32) -> Pixels {
     px(size * (ui_font_size() / 13.0))
 }
 
+// 圆角刻度：全站只保留三档，避免逐处拍脑袋取值。
+// - `RADIUS_SM`：勾选框、标签、小图标按钮
+// - `RADIUS_MD`：按钮、输入框、卡片、列表行、图标块
+// - `RADIUS_LG`：弹窗、菜单、下拉等浮层
+pub const RADIUS_SM: f32 = 4.0;
+pub const RADIUS_MD: f32 = 6.0;
+pub const RADIUS_LG: f32 = 8.0;
+
 // Baseline compatibility tokens used by files that already referenced the
 // shared typography/radius names before the WinUI redesign.
-pub const RADIUS_CONTROL: f32 = 6.0;
-pub const RADIUS_OVERLAY: f32 = 10.0;
+pub const RADIUS_CONTROL: f32 = RADIUS_MD;
+pub const RADIUS_OVERLAY: f32 = RADIUS_LG;
 
 /// 自定义标题栏高度，对齐 Windows 平台 caption 高度。
 pub const TITLEBAR_HEIGHT: f32 = 36.0;
@@ -210,29 +218,31 @@ fn alpha(hex: u32, a: u8) -> Hsla {
 impl Palette {
     pub fn light() -> Self {
         Self {
+            // `page` 是画布、`bg`/`card` 是内容面：卡片靠底色差与 1px 描边分层，
+            // 不再依赖投影，所以画布必须比卡片浅一档。
             bg: color(0xFFFFFF),
-            page: color(0xFFFFFF),
+            page: color(0xF4F5F7),
             card: color(0xFFFFFF),
-            panel: color(0xF7F9FC),
-            hover: color(0xF0F3F8),
-            line: color(0xE4E8F0),
-            line_strong: color(0xD4DAE6),
-            text: color(0x1B2333),
-            sub: color(0x5A6579),
-            muted: color(0x8A94A8),
-            accent: color(0x3B5BDB),
-            accent_hover: color(0x3350C4),
-            accent_active: color(0x2B45A8),
+            panel: color(0xF7F8FA),
+            hover: color(0xF1F3F6),
+            line: color(0xE2E5EA),
+            line_strong: color(0xC9CFD8),
+            text: color(0x1A1C21),
+            sub: color(0x5A6270),
+            muted: color(0x878E9B),
+            accent: color(0x0F6CBD),
+            accent_hover: color(0x0C5CA3),
+            accent_active: color(0x0A4E8A),
             accent_text: color(0xFFFFFF),
-            accent_soft: color(0xE8EDFD),
-            accent_softer: color(0xF3F6FE),
-            ok: color(0x1F9D6B),
-            ok_soft: color(0xE4F5ED),
-            warn: color(0x9A6B1B),
-            warn_soft: color(0xFFF7E8),
-            bad: color(0xD6455D),
-            bad_soft: color(0xFBEDEF),
-            bar: color(0xFAFBFD),
+            accent_soft: color(0xE8F1FB),
+            accent_softer: color(0xF5F7FA),
+            ok: color(0x1F7A4D),
+            ok_soft: color(0xE7F4EC),
+            warn: color(0x8A5A0B),
+            warn_soft: color(0xFBF2E2),
+            bad: color(0xC0392B),
+            bad_soft: color(0xFBEDEC),
+            bar: color(0xFAFBFC),
             overlay: alpha(0x1B2333, 96),
             white: color(0xFFFFFF),
             dark: false,
@@ -241,29 +251,29 @@ impl Palette {
 
     pub fn dark() -> Self {
         Self {
-            bg: color(0x1B1C21),
-            page: color(0x1B1C21),
-            card: color(0x1B1C21),
-            panel: color(0x23252C),
-            hover: color(0x2C2F38),
-            line: color(0x353944),
-            line_strong: color(0x454A58),
+            bg: color(0x1E2024),
+            page: color(0x17181C),
+            card: color(0x1E2024),
+            panel: color(0x24262B),
+            hover: color(0x2A2D33),
+            line: color(0x2E3138),
+            line_strong: color(0x3D424C),
             text: color(0xE8EAF0),
-            sub: color(0xA3ABB8),
-            muted: color(0x7B8496),
-            accent: color(0x8FA3F5),
-            accent_hover: color(0xA8B8F8),
-            accent_active: color(0x768BE8),
-            accent_text: color(0x0B1430),
-            accent_soft: color(0x2A3150),
-            accent_softer: color(0x232840),
+            sub: color(0xA0A7B4),
+            muted: color(0x7D8492),
+            accent: color(0x6BA9E8),
+            accent_hover: color(0x8ABCF0),
+            accent_active: color(0x4E90CE),
+            accent_text: color(0x08131F),
+            accent_soft: color(0x1C3145),
+            accent_softer: color(0x1A2532),
             ok: color(0x5DCAA5),
             ok_soft: color(0x123D34),
             warn: color(0xEBB35F),
             warn_soft: color(0x453312),
             bad: color(0xF0959F),
             bad_soft: color(0x4A1A22),
-            bar: color(0x1F2025),
+            bar: color(0x1B1D21),
             overlay: alpha(0x000000, 120),
             white: color(0xFFFFFF),
             dark: true,
@@ -280,9 +290,9 @@ impl Palette {
 
     pub fn for_skin(dark: bool, skin: Skin) -> Self {
         let mut palette = Self::from_dark(dark);
-        let (accent, hover, active, soft, softer, text) = match (skin, dark) {
-            (Skin::Blue, false) => (0x3B5BDB, 0x3350C4, 0x2B45A8, 0xE8EDFD, 0xF3F6FE, 0xFFFFFF),
-            (Skin::Blue, true) => (0x8FA3F5, 0xA8B8F8, 0x768BE8, 0x2A3150, 0x232840, 0x0B1430),
+        let (accent, hover, active, soft, _softer, text) = match (skin, dark) {
+            (Skin::Blue, false) => (0x0F6CBD, 0x0C5CA3, 0x0A4E8A, 0xE8F1FB, 0xF5F7FA, 0xFFFFFF),
+            (Skin::Blue, true) => (0x6BA9E8, 0x8ABCF0, 0x4E90CE, 0x1C3145, 0x1A2532, 0x08131F),
             (Skin::Emerald, false) => (0x0F6E56, 0x0B5A45, 0x094A39, 0xE1F5EE, 0xECF8F2, 0xFFFFFF),
             (Skin::Emerald, true) => (0x5DCAA5, 0x7BD9B8, 0x45B08C, 0x0B3B32, 0x0E2F27, 0x052E25),
             (Skin::Violet, false) => (0x6D4AA6, 0x5A3C8C, 0x4A3075, 0xF0EAF9, 0xF5F1FC, 0xFFFFFF),
@@ -298,7 +308,13 @@ impl Palette {
         palette.accent_hover = color(hover);
         palette.accent_active = color(active);
         palette.accent_soft = color(soft);
-        palette.accent_softer = color(softer);
+        // 行悬停/浅色底纹统一走中性色，皮肤只影响强调色本身，
+        // 避免整页铺一层带色底纹。
+        palette.accent_softer = if dark {
+            color(0x1A2532)
+        } else {
+            color(0xF5F7FA)
+        };
         palette.accent_text = color(text);
         palette
     }
@@ -321,8 +337,8 @@ pub fn apply(cx: &mut App, dark: bool, skin: Skin) {
         theme.mono_font_family = "Cascadia Mono".into();
         theme.font_size = px(ui_font_size());
         theme.mono_font_size = px((ui_font_size() - 0.5).max(9.0));
-        theme.radius = px(8.0);
-        theme.radius_lg = px(12.0);
+        theme.radius = px(RADIUS_MD);
+        theme.radius_lg = px(RADIUS_LG);
         theme.focus_ring = true;
 
         theme.colors.background = palette.bg;

@@ -1490,7 +1490,7 @@ impl MainView {
         );
         let behavior_card = design::card(&palette).child(menu_grid(&palette, behavior_rows, 2));
 
-        let note = design::info_note(
+        let note = design::card_note(
             &palette,
             tr(language, "资源管理器菜单对单个或多个文件均有效；选择多个文件时会打开一个哈希窗口并载入全部文件。文件夹不会显示该菜单。"),
         );
@@ -2040,7 +2040,7 @@ impl MainView {
         ];
         let other_card = design::card(&palette).child(menu_grid(&palette, other_rows, 2));
 
-        let preview_note = design::info_note(
+        let preview_note = design::card_note(
             &palette,
             self.localized("预览处理器需要 rarkzip_shell.dll 与 rarkzip.exe 放在同一目录。"),
         );
@@ -2072,21 +2072,30 @@ impl MainView {
         let palette = self.palette;
         let selected = self.settings.integration.associations.clone();
 
-        let mut groups = div().flex().flex_col().gap(px(14.0));
+        // 一张卡承载全部格式，用分段头 + 分隔线区分类型；
+        // 避免四张卡片叠在一起、每组再各自套一层圆角与边框。
+        let mut card = design::card(&palette)
+            .flex()
+            .flex_col()
+            .overflow_hidden();
+
         for (index, (name, extensions)) in ASSOCIATION_GROUPS.iter().enumerate() {
             let group_count = extensions.len();
+            let group_selected = extensions
+                .iter()
+                .filter(|extension| selected.iter().any(|item| item.as_str() == **extension))
+                .count();
             let group_extensions: Vec<String> =
                 extensions.iter().map(|ext| ext.to_string()).collect();
             let select_extensions = group_extensions.clone();
-            let clear_extensions = group_extensions.clone();
+            let clear_extensions = group_extensions;
 
             let mut grid = div()
                 .grid()
-                .grid_cols(4)
-                .gap(px(9.0))
-                .px(px(18.0))
-                .pb(px(16.0))
-                .pt(px(2.0));
+                .grid_cols(6)
+                .gap(px(6.0))
+                .px(px(16.0))
+                .py(px(12.0));
             for extension in extensions.iter() {
                 let is_selected = selected.iter().any(|item| item.as_str() == *extension);
                 let taken = matches!(
@@ -2097,10 +2106,10 @@ impl MainView {
                     rarkzip_shell::AssociationStatus::Other(_)
                 );
                 let key = extension.to_string();
-                let chip_key = key.clone();
-                grid = grid.child(association_chip(
+                let cell_key = key.clone();
+                grid = grid.child(association_cell(
                     &palette,
-                    &chip_key,
+                    &cell_key,
                     is_selected,
                     taken,
                     cx.listener(move |this, _, _, cx| {
@@ -2121,78 +2130,77 @@ impl MainView {
                 ));
             }
 
-            groups = groups.child(
-                design::card(&palette)
+            let header = div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .h(px(36.0))
+                .px(px(16.0))
+                .bg(palette.panel)
+                .child(
+                    div()
+                        .text_size(crate::theme::font_px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.text)
+                        .child(self.localized(name)),
+                )
+                .child(
+                    div()
+                        .font_family("Cascadia Mono")
+                        .text_size(crate::theme::font_px(11.0))
+                        .text_color(if group_selected > 0 {
+                            palette.accent
+                        } else {
+                            palette.muted
+                        })
+                        .child(format!("{}/{}", group_selected, group_count)),
+                )
+                .child(div().flex_1())
+                .child(design::quiet_link_action(
+                    format!("assoc-all-{index}"),
+                    self.localized("全选"),
+                    &palette,
+                    cx.listener(move |this, _, _, cx| {
+                        for extension in &select_extensions {
+                            if !this
+                                .settings
+                                .integration
+                                .associations
+                                .iter()
+                                .any(|item| item == extension)
+                            {
+                                this.settings
+                                    .integration
+                                    .associations
+                                    .push(extension.clone());
+                            }
+                        }
+                        this.save_settings();
+                        cx.notify();
+                    }),
+                ))
+                .child(design::quiet_link_action(
+                    format!("assoc-none-{index}"),
+                    self.localized("清空"),
+                    &palette,
+                    cx.listener(move |this, _, _, cx| {
+                        this.settings
+                            .integration
+                            .associations
+                            .retain(|item| !clear_extensions.iter().any(|ext| ext == item));
+                        this.save_settings();
+                        cx.notify();
+                    }),
+                ));
+
+            card = card.child(
+                div()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .px(px(18.0))
-                            .pt(px(13.0))
-                            .pb(px(11.0))
-                            .child(
-                                div()
-                                    .text_size(crate::theme::font_px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(palette.text)
-                                    .child(self.localized(name)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(crate::theme::font_px(12.0))
-                                    .text_color(palette.muted)
-                                    .child(crate::i18n::tr_fmt(
-                                        self.language,
-                                        "{} 种",
-                                        &[&group_count],
-                                    )),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(2.0))
-                                    .child(design::link_action(
-                                        format!("assoc-all-{index}"),
-                                        self.localized("全选"),
-                                        &palette,
-                                        cx.listener(move |this, _, _, cx| {
-                                            for extension in &select_extensions {
-                                                if !this
-                                                    .settings
-                                                    .integration
-                                                    .associations
-                                                    .iter()
-                                                    .any(|item| item == extension)
-                                                {
-                                                    this.settings
-                                                        .integration
-                                                        .associations
-                                                        .push(extension.clone());
-                                                }
-                                            }
-                                            this.save_settings();
-                                            cx.notify();
-                                        }),
-                                    ))
-                                    .child(design::link_action(
-                                        format!("assoc-none-{index}"),
-                                        self.localized("清空"),
-                                        &palette,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.settings.integration.associations.retain(|item| {
-                                                !clear_extensions.iter().any(|ext| ext == item)
-                                            });
-                                            this.save_settings();
-                                            cx.notify();
-                                        }),
-                                    )),
-                            ),
-                    )
+                    .when(index > 0, |this| {
+                        this.border_t_1().border_color(palette.line)
+                    })
+                    .child(header)
                     .child(grid),
             );
         }
@@ -2200,8 +2208,11 @@ impl MainView {
         div()
             .flex()
             .flex_col()
-            .gap(px(14.0))
-            .child(groups)
+            .child(card)
+            .child(design::card_note(
+                &palette,
+                self.localized("注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择；被接管的格式关联后会自动切换为 RarkZip。"),
+            ))
             .into_any_element()
     }
 
@@ -2231,23 +2242,15 @@ impl MainView {
             })
             .count();
 
-        let footer_note = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .text_size(crate::theme::font_px(12.5))
-            .text_color(palette.muted)
-            .child(icon(IconName::Info, palette.muted, 14.0))
-            .child(self.localized("注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择；被接管的格式关联后会自动切换为 RarkZip。"));
-
         let count = div()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .text_size(crate::theme::font_px(12.5))
+            .text_size(crate::theme::font_px(12.0))
             .text_color(palette.sub)
             .child(
                 div()
+                    .font_family("Cascadia Mono")
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(palette.accent)
                     .child(selected_count.to_string()),
@@ -2264,8 +2267,8 @@ impl MainView {
                         .gap(px(5.0))
                         .child(
                             div()
-                                .w(px(6.0))
-                                .h(px(6.0))
+                                .w(px(5.0))
+                                .h(px(5.0))
                                 .rounded(px(99.0))
                                 .bg(Hsla::from(rgb(0xE8A13C))),
                         )
@@ -2343,14 +2346,12 @@ impl MainView {
             .justify_between()
             .gap(px(14.0))
             .flex_wrap()
-            .pt(px(16.0))
-            .child(footer_note)
+            .child(count)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
-                    .child(count)
+                    .gap(px(8.0))
                     .child(design::secondary_action(
                         "assoc-basic",
                         self.localized("基础类型"),
@@ -2561,18 +2562,18 @@ fn menu_group_head(
         .flex()
         .items_baseline()
         .gap(px(10.0))
-        .mt(px(20.0))
-        .mb(px(9.0))
+        .mt(px(18.0))
+        .mb(px(8.0))
         .child(
             div()
-                .text_size(crate::theme::font_px(14.5))
+                .text_size(crate::theme::font_px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(palette.text)
                 .child(title),
         )
         .child(
             div()
-                .text_size(crate::theme::font_px(12.5))
+                .text_size(crate::theme::font_px(12.0))
                 .text_color(palette.muted)
                 .child(hint),
         )
@@ -2692,9 +2693,7 @@ fn menu_grid(palette: &Palette, rows: Vec<AnyElement>, columns: usize) -> AnyEle
     for (index, row) in rows.into_iter().enumerate() {
         buckets[index % columns].push(
             div()
-                .when(index >= columns, |this| {
-                    this.border_t_1().border_color(palette.line)
-                })
+                .when(index >= columns, |this| this.pt(px(2.0)))
                 .child(row)
                 .into_any_element(),
         );
@@ -2702,9 +2701,9 @@ fn menu_grid(palette: &Palette, rows: Vec<AnyElement>, columns: usize) -> AnyEle
     div()
         .w_full()
         .flex()
-        .gap(px(30.0))
+        .gap(px(24.0))
         .px(px(20.0))
-        .py(px(6.0))
+        .py(px(8.0))
         .children(
             buckets
                 .into_iter()
@@ -2747,7 +2746,11 @@ fn all_association_extensions() -> Vec<String> {
         .collect()
 }
 
-fn association_chip(
+/// 单个扩展名的可选单元格。
+///
+/// 未选中时不着色、不描边，只在悬停时浮出底色；选中时才用强调色描边 +
+/// 淡底。79 个格子如果都带边框和胶囊圆角，整页会变成一片“按钮墙”。
+fn association_cell(
     palette: &Palette,
     extension: &str,
     selected: bool,
@@ -2763,58 +2766,64 @@ fn association_chip(
         } else {
             Toggled::False
         })
-        .h(px(34.0))
-        .px(px(12.0))
-        .rounded(px(99.0))
+        .h(px(30.0))
+        .px(px(8.0))
+        .rounded(px(crate::theme::RADIUS_SM))
         .border_1()
         .border_color(if selected {
             palette.accent
         } else {
-            palette.line
+            palette.card
         })
         .bg(if selected {
-            palette.accent_softer
+            palette.accent_soft
         } else {
-            palette.bg
+            palette.card
         })
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(7.0))
         .cursor_pointer()
         .font_family("Cascadia Mono")
-        .text_size(crate::theme::font_px(12.5))
+        .text_size(crate::theme::font_px(12.0))
         .text_color(if selected { palette.text } else { palette.sub })
-        .hover(|style| style.border_color(palette.accent).text_color(palette.text))
+        .hover(|style| {
+            style
+                .bg(palette.panel)
+                .border_color(palette.line_strong)
+                .text_color(palette.text)
+        })
         .on_click(onclick)
         .child(
             div()
-                .w(px(15.0))
-                .h(px(15.0))
+                .w(px(14.0))
+                .h(px(14.0))
                 .flex_none()
-                .rounded(px(4.5))
+                .rounded(px(3.0))
                 .border(px(1.5))
                 .border_color(if selected {
                     palette.accent
                 } else {
                     palette.line_strong
                 })
-                .bg(if selected { palette.accent } else { palette.bg })
+                .bg(if selected { palette.accent } else { palette.card })
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(if selected {
-                    icon(IconName::Check, palette.white, 9.0).into_any_element()
+                    icon(IconName::Check, palette.white, 8.5).into_any_element()
                 } else {
                     div().into_any_element()
                 }),
         )
         .child(extension.to_string())
+        .child(div().flex_1())
         .when(taken, |this| {
             this.child(
                 div()
-                    .w(px(6.0))
-                    .h(px(6.0))
-                    .ml(px(2.0))
+                    .w(px(5.0))
+                    .h(px(5.0))
+                    .flex_none()
                     .rounded(px(99.0))
                     .bg(palette.warn),
             )

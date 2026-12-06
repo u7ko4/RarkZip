@@ -468,6 +468,12 @@ impl MainView {
                 let table_width = self.table_width();
                 let list_header = self.render_list_header(cx);
                 let entry_list = self.render_entry_list(window, cx);
+                // 虚拟列表不维护句柄的内容尺寸，滚动条需要自己算总高度。
+                let list_content_height = self
+                    .row_sizes
+                    .iter()
+                    .map(|row| row.height.as_f32())
+                    .sum::<f32>();
                 div()
                     .flex()
                     .flex_col()
@@ -475,44 +481,61 @@ impl MainView {
                     .min_w_0()
                     .min_h_0()
                     .child(self.render_file_toolbar(window, cx))
+                    // 竖向滚动条挂在横向滚动容器外面：列宽超出窗口时它仍然
+                    // 贴在可视区右边缘，不会跟着表格被推到屏幕外。
                     .child(
                         div()
-                            .id("table-hscroll")
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .w_full()
-                            .min_w_0()
-                            .overflow_x_scroll()
-                            // 仅横向容器：垂直滚轮交给内部虚拟列表，避免被本容器
-                            // 转换为横向滚动（此前滚轮会左右移动文件列表）。
-                            .restrict_scroll_to_axis()
-                            .track_scroll(&self.table_scroll)
-                            // 滚轮/Shift+滚轮改变偏移后通知底部自定义滚动条同步。
-                            .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                                    this.open_archive_context_menu(
-                                        None,
-                                        event.position.x.as_f32(),
-                                        event.position.y.as_f32(),
-                                        cx,
-                                    );
-                                    cx.stop_propagation();
-                                }),
-                            )
                             .child(
                                 div()
-                                    .w(px(table_width))
+                                    .id("table-hscroll")
                                     .flex()
                                     .flex_col()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(list_header)
-                                    .child(entry_list),
-                            ),
+                                    .w_full()
+                                    .min_w_0()
+                                    .overflow_x_scroll()
+                                    // 仅横向容器：垂直滚轮交给内部虚拟列表，避免被本容器
+                                    // 转换为横向滚动（此前滚轮会左右移动文件列表）。
+                                    .restrict_scroll_to_axis()
+                                    .track_scroll(&self.table_scroll)
+                                    // 滚轮/Shift+滚轮改变偏移后通知底部自定义滚动条同步。
+                                    .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                            this.open_archive_context_menu(
+                                                None,
+                                                event.position.x.as_f32(),
+                                                event.position.y.as_f32(),
+                                                cx,
+                                            );
+                                            cx.stop_propagation();
+                                        }),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(table_width))
+                                            .flex()
+                                            .flex_col()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .child(list_header)
+                                            .child(entry_list),
+                                    ),
+                            )
+                            .child(design::v_scrollbar_sized(
+                                "file-list-scrollbar",
+                                &self.list_scroll,
+                                &palette,
+                                Some(list_content_height),
+                            )),
                     )
                     .child(self.render_horizontal_scrollbar(&palette, cx))
                     .child(self.render_comment_panel(cx))

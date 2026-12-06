@@ -4,12 +4,13 @@
 //! 这里的辅助函数只负责外观与交互语义，业务状态仍由 `MainView` 持有。
 
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::components::{icon, IconName, CONTROL_HEIGHT};
-use crate::theme::Palette;
+use crate::theme::{Palette, RADIUS_LG, RADIUS_MD, RADIUS_SM};
 
 /// 功能页内容区的最大宽度，与设计稿窗口一致。
 pub const PAGE_MAX_WIDTH: f32 = 1100.0;
@@ -24,25 +25,92 @@ fn handler(
     on_click
 }
 
-/// 白色卡片：1px 边框 + 12px 圆角 + 极轻投影。
+/// 面板内的竖直滚动条：贴右边缘、轨道透明、滚动时出现、空闲自动淡出。
+///
+/// 放在一个绝对定位的窄条里，不占用内容宽度；只有滑块可见，
+/// 浅色下是中性灰、暗色下是浅灰，与窗口的底色分层保持一致。
+pub fn v_scrollbar<H: ScrollbarHandle + Clone>(
+    id: &'static str,
+    handle: &H,
+    palette: &Palette,
+) -> AnyElement {
+    v_scrollbar_sized(id, handle, palette, None)
+}
+
+/// 同上，但显式指定内容高度。
+///
+/// 虚拟列表（`v_virtual_list`）自己管滚动，不会回写句柄的 max_offset，
+/// 滚动条据此算不出内容尺寸；这时需要外部把总高度告诉它。
+pub fn v_scrollbar_sized<H: ScrollbarHandle + Clone>(
+    id: &'static str,
+    handle: &H,
+    palette: &Palette,
+    content_height: Option<f32>,
+) -> AnyElement {
+    // line_strong 在暗色主题下几乎和底色同值，改用 muted 加透明度，
+    // 浅色/暗色都能读出来，又不抢内容。
+    let thumb = palette.muted.opacity(0.5);
+    let mut bar = Scrollbar::vertical(handle)
+        .id(id)
+        .mode(ScrollbarMode::Scrolling)
+        // 以覆盖层自身的布局盒作为视口：否则滑块会画在句柄记录的视口
+        // 右边缘（例如表格宽于窗口时会被推到屏幕外）。
+        .viewport_from_layout();
+    if let Some(height) = content_height {
+        bar = bar.scroll_size(size(px(0.0), px(height)));
+    }
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(10.0))
+        .child(bar.styles(|styles| {
+            styles
+                .track(|style| style.bg(transparent_black()).width(px(10.0)))
+                .thumb(|style| {
+                    style
+                        .width(px(6.0))
+                        .inset(px(2.0))
+                        .radius(px(3.0))
+                        .min_length(px(28.0))
+                        .bg(thumb)
+                })
+                .thumb_hover(|style| style.width(px(6.0)).bg(palette.muted.opacity(0.85)))
+                .thumb_active(|style| style.width(px(6.0)).bg(palette.sub.opacity(0.9)))
+        }))
+        .into_any_element()
+}
+
+/// 浮层投影：只给菜单、下拉、弹窗这类真正浮在内容之上的元素用。
+///
+/// 静态卡片不再投影——页面底色比卡片深一档，1px 描边已经能分层，
+/// 再叠阴影只会让整块界面显得"浮"。
+pub fn popup_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.10)).blur_radius(px(12.0)),
+        BoxShadow::new(px(0.0), px(1.0), hsla(0.0, 0.0, 0.0, 0.06)).blur_radius(px(3.0)),
+    ]
+}
+
+/// 白色卡片：1px 描边 + 6px 圆角，不使用投影。
 pub fn card(palette: &Palette) -> Div {
     div()
-        .rounded(px(12.0))
+        .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(palette.line)
         .bg(palette.card)
-        .shadow_sm()
 }
 
 /// 带内边距的卡片。
 pub fn panel(palette: &Palette) -> Div {
-    card(palette).px(px(22.0)).py(px(20.0))
+    card(palette).px(px(16.0)).py(px(16.0))
 }
 
 pub fn field_label(palette: &Palette, text: impl Into<SharedString>) -> Div {
     div()
         .mb(px(7.0))
-        .text_size(crate::theme::font_px(12.5))
+        .text_size(crate::theme::font_px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(palette.sub)
         .child(text.into())
@@ -59,7 +127,7 @@ pub fn done_button(
         .primary()
         .h(px(CONTROL_HEIGHT))
         .px(px(16.0))
-        .text_size(crate::theme::font_px(13.5))
+        .text_size(crate::theme::font_px(13.0))
         .on_click(onclick)
         .into_any_element()
 }
@@ -74,7 +142,7 @@ pub fn secondary_action(
         .outline()
         .h(px(CONTROL_HEIGHT))
         .px(px(16.0))
-        .text_size(crate::theme::font_px(13.5))
+        .text_size(crate::theme::font_px(13.0))
         .on_click(onclick)
 }
 
@@ -92,7 +160,7 @@ pub fn primary_icon_action(
         .primary()
         .h(px(CONTROL_HEIGHT))
         .px(px(16.0))
-        .text_size(crate::theme::font_px(13.5))
+        .text_size(crate::theme::font_px(13.0))
         .disabled(disabled)
         .opacity(if disabled { 0.45 } else { 1.0 })
         .on_click(onclick)
@@ -111,7 +179,7 @@ pub fn secondary_icon_action(
         .outline()
         .h(px(CONTROL_HEIGHT))
         .px(px(16.0))
-        .text_size(crate::theme::font_px(13.5))
+        .text_size(crate::theme::font_px(13.0))
         .on_click(onclick)
 }
 
@@ -132,7 +200,7 @@ pub fn link_action(
         .flex()
         .items_center()
         .cursor_pointer()
-        .text_size(crate::theme::font_px(12.5))
+        .text_size(crate::theme::font_px(12.0))
         .text_color(palette.accent)
         .hover(|style| style.bg(palette.accent_soft))
         .on_click(onclick)
@@ -159,7 +227,7 @@ pub fn icon_action(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.0))
+        .rounded(px(RADIUS_MD))
         .when(disabled, |this| this.opacity(0.3))
         .when(!disabled, |this| {
             this.cursor_pointer()
@@ -188,7 +256,7 @@ pub fn danger_icon_action(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.0))
+        .rounded(px(RADIUS_MD))
         .when(disabled, |this| this.opacity(0.3))
         .when(!disabled, |this| {
             this.cursor_pointer()
@@ -217,21 +285,21 @@ pub fn tag(palette: &Palette, text: impl Into<SharedString>, tone: TagTone) -> A
         TagTone::Danger => (palette.bad, palette.bad_soft),
     };
     div()
-        .h(px(22.0))
-        .px(px(10.0))
-        .rounded(px(99.0))
+        .h(px(20.0))
+        .px(px(8.0))
+        .rounded(px(RADIUS_SM))
         .flex()
         .items_center()
         .border_1()
         .border_color(bg)
         .bg(bg)
-        .text_size(crate::theme::font_px(12.0))
+        .text_size(crate::theme::font_px(11.0))
         .text_color(fg)
         .child(text.into())
         .into_any_element()
 }
 
-/// 圆角胶囊徽标（标题旁的计数、状态计数）。
+/// 计数徽标（标题旁的计数、状态计数）。
 pub fn pill(palette: &Palette, text: impl Into<SharedString>, tone: TagTone) -> AnyElement {
     let (fg, bg) = match tone {
         TagTone::Neutral => (palette.sub, palette.panel),
@@ -241,14 +309,14 @@ pub fn pill(palette: &Palette, text: impl Into<SharedString>, tone: TagTone) -> 
         TagTone::Danger => (palette.bad, palette.bad_soft),
     };
     div()
-        .h(px(24.0))
-        .px(px(11.0))
-        .rounded(px(99.0))
+        .h(px(22.0))
+        .px(px(9.0))
+        .rounded(px(RADIUS_SM))
         .flex()
         .items_center()
         .gap(px(6.0))
         .bg(bg)
-        .text_size(crate::theme::font_px(12.5))
+        .text_size(crate::theme::font_px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .child(text.into())
@@ -274,7 +342,7 @@ pub fn page_head(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(crate::theme::font_px(19.0))
+                        .text_size(crate::theme::font_px(18.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.text)
                         .child(title.into()),
@@ -340,11 +408,11 @@ fn page_shell_inner(
                             .w_full()
                             .max_w(px(PAGE_MAX_WIDTH))
                             .px(px(PAGE_PAD_X))
-                            .pt(px(20.0))
-                            .pb(px(20.0))
+                            .pt(px(18.0))
+                            .pb(px(18.0))
                             .flex()
                             .flex_col()
-                            .gap(px(14.0))
+                            .gap(px(12.0))
                             .children(head)
                             .children(body),
                     ),
@@ -379,10 +447,46 @@ pub fn info_note(palette: &Palette, text: impl Into<SharedString>) -> AnyElement
         .flex()
         .items_center()
         .gap(px(8.0))
-        .text_size(crate::theme::font_px(12.5))
+        .text_size(crate::theme::font_px(12.0))
         .text_color(palette.muted)
         .child(icon(IconName::Info, palette.muted, 14.0))
         .child(div().flex_1().min_w_0().child(text.into()))
+        .into_any_element()
+}
+
+/// 卡片下方的脚注：与卡片固定留出 10px，避免“零间距 + 行高”造成的
+/// 忽紧忽松；图标与卡片内容列对齐，读作上面卡片的说明而不是独立段落。
+pub fn card_note(palette: &Palette, text: impl Into<SharedString>) -> AnyElement {
+    div()
+        .mt(px(10.0))
+        .child(info_note(palette, text))
+        .into_any_element()
+}
+
+/// 低强调文字按钮（分组级的“全选 / 清空”）：平时走中性色，
+/// 悬停才出底色与强调色，避免一页里出现一排强调色链接。
+pub fn quiet_link_action(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    palette: &Palette,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label = label.into();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .h(px(24.0))
+        .px(px(7.0))
+        .rounded(px(RADIUS_SM))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .text_size(crate::theme::font_px(12.0))
+        .text_color(palette.sub)
+        .hover(|style| style.bg(palette.hover).text_color(palette.accent))
+        .on_click(onclick)
+        .child(label)
         .into_any_element()
 }
 
@@ -414,8 +518,8 @@ pub fn step_dot(
         .gap(px(8.0))
         .child(
             div()
-                .w(px(26.0))
-                .h(px(26.0))
+                .w(px(22.0))
+                .h(px(22.0))
                 .rounded(px(99.0))
                 .flex()
                 .items_center()
@@ -423,7 +527,7 @@ pub fn step_dot(
                 .bg(dot_bg)
                 .border(px(1.0))
                 .border_color(dot_border)
-                .text_size(crate::theme::font_px(12.5))
+                .text_size(crate::theme::font_px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(dot_fg)
                 .child(index.to_string()),
@@ -533,7 +637,7 @@ pub fn check_box(
         .w(px(18.0))
         .h(px(18.0))
         .flex_none()
-        .rounded(px(5.5))
+        .rounded(px(RADIUS_SM))
         .border(px(1.5))
         .border_color(if checked {
             palette.accent
@@ -560,7 +664,7 @@ pub fn check_box_visual(palette: &Palette, checked: bool, disabled: bool) -> Any
         .w(px(18.0))
         .h(px(18.0))
         .flex_none()
-        .rounded(px(5.5))
+        .rounded(px(RADIUS_SM))
         .border(px(1.5))
         .border_color(if checked {
             palette.accent
@@ -599,7 +703,7 @@ pub fn check_chip(
         })
         .h(px(34.0))
         .px(px(14.0))
-        .rounded(px(9.0))
+        .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(if checked {
             palette.accent
@@ -627,7 +731,7 @@ pub fn check_chip(
                 .w(px(17.0))
                 .h(px(17.0))
                 .flex_none()
-                .rounded(px(5.0))
+                .rounded(px(RADIUS_SM))
                 .border(px(1.5))
                 .border_color(if checked {
                     palette.accent
@@ -680,7 +784,7 @@ pub fn stepper(
     div()
         .flex()
         .items_center()
-        .rounded(px(9.0))
+        .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(palette.line_strong)
         .bg(palette.card)
@@ -716,8 +820,8 @@ pub fn dropzone(
     div()
         .w_full()
         .min_h(px(min_height))
-        .rounded(px(12.0))
-        .border(px(1.5))
+        .rounded(px(RADIUS_MD))
+        .border(px(1.0))
         .border_dashed()
         .border_color(palette.line_strong)
         .bg(palette.panel)
@@ -730,14 +834,14 @@ pub fn dropzone(
         .child(icon(icon_name, palette.muted, icon_size))
         .child(
             div()
-                .text_size(crate::theme::font_px(14.0))
+                .text_size(crate::theme::font_px(13.0))
                 .text_color(palette.sub)
                 .child(main.into()),
         )
         .when(!sub.is_empty(), |this| {
             this.child(
                 div()
-                    .text_size(crate::theme::font_px(12.5))
+                    .text_size(crate::theme::font_px(12.0))
                     .text_color(palette.muted)
                     .child(sub),
             )
@@ -760,10 +864,10 @@ pub fn panel_title(palette: &Palette, icon_name: IconName, text: impl Into<Share
         .flex()
         .items_center()
         .gap(px(8.0))
-        .text_size(crate::theme::font_px(13.5))
+        .text_size(crate::theme::font_px(12.5))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(palette.text)
-        .child(icon(icon_name, palette.accent, 16.0))
+        .text_color(palette.sub)
+        .child(icon(icon_name, palette.muted, 15.0))
         .child(text.into())
 }
 
@@ -773,7 +877,7 @@ pub fn row_list(palette: &Palette) -> Div {
         .w_full()
         .flex()
         .flex_col()
-        .rounded(px(11.0))
+        .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(palette.line)
         .overflow_hidden()
@@ -798,7 +902,7 @@ pub fn fixed_tag(palette: &Palette, text: impl Into<SharedString>) -> AnyElement
     div()
         .h(px(20.0))
         .px(px(8.0))
-        .rounded(px(99.0))
+        .rounded(px(RADIUS_SM))
         .border_1()
         .border_color(palette.line)
         .flex()
@@ -839,13 +943,13 @@ pub fn option_row(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(crate::theme::font_px(13.5))
+                        .text_size(crate::theme::font_px(13.0))
                         .text_color(palette.text)
                         .child(title.into()),
                 )
                 .child(
                     div()
-                        .text_size(crate::theme::font_px(12.5))
+                        .text_size(crate::theme::font_px(12.0))
                         .text_color(palette.muted)
                         .child(description.into()),
                 ),
@@ -873,7 +977,7 @@ pub fn field_row(
             div()
                 .w(px(120.0))
                 .flex_none()
-                .text_size(crate::theme::font_px(13.5))
+                .text_size(crate::theme::font_px(13.0))
                 .text_color(palette.sub)
                 .child(label.into()),
         )
@@ -941,9 +1045,11 @@ fn modal_shell_impl(
     } else {
         card.max_h(px(max_height))
     };
-    card.rounded(px(14.0))
+    card.rounded(px(RADIUS_LG))
         .bg(palette.bg)
-        .shadow_lg()
+        .border_1()
+        .border_color(palette.line)
+        .shadow(popup_shadow())
         .overflow_hidden()
         .flex()
         .flex_col()
@@ -952,9 +1058,9 @@ fn modal_shell_impl(
                 .relative()
                 .flex()
                 .items_start()
-                .gap(px(14.0))
-                .px(px(26.0))
-                .pt(px(22.0))
+                .gap(px(12.0))
+                .px(px(20.0))
+                .pt(px(18.0))
                 .pb(px(2.0))
                 .child(
                     div()
@@ -965,7 +1071,7 @@ fn modal_shell_impl(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(crate::theme::font_px(17.5))
+                                .text_size(crate::theme::font_px(15.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(palette.text)
                                 .child(title.into()),
@@ -981,7 +1087,7 @@ fn modal_shell_impl(
                         .when_some(hint, |this, hint| {
                             this.child(
                                 div()
-                                    .text_size(crate::theme::font_px(12.5))
+                                    .text_size(crate::theme::font_px(12.0))
                                     .text_color(palette.muted)
                                     .child(hint),
                             )
@@ -995,7 +1101,7 @@ fn modal_shell_impl(
                         .w(px(30.0))
                         .h(px(30.0))
                         .flex_none()
-                        .rounded(px(8.0))
+                        .rounded(px(RADIUS_MD))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1015,8 +1121,8 @@ fn modal_shell_impl(
                 .flex_1()
                 .min_h_0()
                 .overflow_hidden()
-                .px(px(26.0))
-                .py(px(18.0))
+                .px(px(20.0))
+                .py(px(16.0))
                 .children(body)
         } else {
             // 普通表单：整块内容区滚动；子项保持自身高度，避免列表被压缩后裁掉。
@@ -1028,8 +1134,8 @@ fn modal_shell_impl(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .px(px(26.0))
-                .py(px(18.0))
+                .px(px(20.0))
+                .py(px(16.0))
                 .children(
                     body.into_iter()
                         .map(|child| div().w_full().flex_shrink_0().child(child)),
@@ -1041,14 +1147,14 @@ fn modal_shell_impl(
                 .items_center()
                 .justify_end()
                 .gap(px(10.0))
-                .px(px(26.0))
-                .py(px(14.0))
+                .px(px(20.0))
+                .py(px(12.0))
                 .border_t_1()
                 .border_color(palette.line)
                 .bg(palette.panel)
                 // 卡片使用 overflow_hidden 做矩形裁剪，页脚背景会盖住底部
                 // 圆角，因此页脚自身也要按相同半径裁出底部圆角。
-                .rounded_b(px(14.0))
+                .rounded_b(px(RADIUS_LG))
                 .children(footer),
         )
         .into_any_element()
@@ -1079,18 +1185,18 @@ pub fn settings_content(
                     div()
                         .w_full()
                         .px(px(30.0))
-                        .pt(px(24.0))
-                        .pb(px(28.0))
+                        .pt(px(20.0))
+                        .pb(px(24.0))
                         .flex()
                         .flex_col()
-                        .gap(px(14.0))
+                        .gap(px(12.0))
                         .child(
                             div()
                                 .w_full()
                                 .max_w(px(900.0))
                                 .flex()
                                 .flex_col()
-                                .gap(px(14.0))
+                                .gap(px(12.0))
                                 .child(page_head(palette, title, subtitle, trailing))
                                 .child(body),
                         ),
@@ -1125,18 +1231,18 @@ pub fn settings_content_with_footer(
                     div()
                         .w_full()
                         .px(px(30.0))
-                        .pt(px(24.0))
-                        .pb(px(20.0))
+                        .pt(px(20.0))
+                        .pb(px(18.0))
                         .flex()
                         .flex_col()
-                        .gap(px(14.0))
+                        .gap(px(12.0))
                         .child(
                             div()
                                 .w_full()
                                 .max_w(px(900.0))
                                 .flex()
                                 .flex_col()
-                                .gap(px(14.0))
+                                .gap(px(12.0))
                                 .child(page_head(palette, title, subtitle, trailing))
                                 .child(body),
                         ),

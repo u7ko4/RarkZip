@@ -580,6 +580,10 @@ pub struct MainView {
     list_scroll: VirtualListScrollHandle,
     table_scroll: ScrollHandle,
     hash_table_scroll: ScrollHandle,
+    /// 左侧目录树与右侧预览面板各自的滚动句柄：只用于挂载滚动条，
+    /// 滚动本身仍由 `overflow_y_scroll` 处理。
+    tree_scroll: ScrollHandle,
+    preview_scroll: ScrollHandle,
     table_scroll_bounds: Option<Bounds<Pixels>>,
     h_scroll_drag: Option<f32>,
     tasks: Vec<TaskItem>,
@@ -851,6 +855,8 @@ impl MainView {
             list_scroll: VirtualListScrollHandle::new(),
             table_scroll: ScrollHandle::new(),
             hash_table_scroll: ScrollHandle::new(),
+            tree_scroll: ScrollHandle::new(),
+            preview_scroll: ScrollHandle::new(),
             table_scroll_bounds: None,
             h_scroll_drag: None,
             tasks: Vec::new(),
@@ -2611,7 +2617,6 @@ fn start_action_card(
     palette: Palette,
     id: &'static str,
     icon: AnyElement,
-    icon_bg: Hsla,
     title: &'static str,
     subtitle: &'static str,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -2623,12 +2628,11 @@ fn start_action_card(
         .flex_1()
         .min_w(px(160.0))
         .max_w(px(280.0))
-        .h(px(182.0))
-        .rounded(px(12.0))
+        .h(px(132.0))
+        .rounded(px(crate::theme::RADIUS_MD))
         .border_1()
         .border_color(palette.line)
         .bg(palette.card)
-        .shadow_sm()
         .cursor_pointer()
         .flex()
         .flex_col()
@@ -2636,29 +2640,19 @@ fn start_action_card(
         .justify_center()
         .hover(move |style| style.border_color(palette.accent))
         .on_click(on_click)
+        .child(icon)
         .child(
             div()
-                .w(px(52.0))
-                .h(px(52.0))
-                .rounded(px(13.0))
-                .bg(icon_bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon),
-        )
-        .child(
-            div()
-                .mt(px(13.0))
-                .text_size(crate::theme::font_px(16.0))
-                .font_weight(FontWeight::BOLD)
+                .mt(px(10.0))
+                .text_size(crate::theme::font_px(15.0))
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(palette.text)
                 .child(title),
         )
         .child(
             div()
-                .mt(px(5.0))
-                .text_size(crate::theme::font_px(11.5))
+                .mt(px(4.0))
+                .text_size(crate::theme::font_px(12.0))
                 .text_color(palette.sub)
                 .text_center()
                 .child(subtitle),
@@ -2672,8 +2666,7 @@ impl MainView {
         let open_card = start_action_card(
             palette,
             "start-open",
-            icon(IconName::FolderPlus, palette.accent, 22.0).into_any_element(),
-            palette.accent_softer,
+            icon(IconName::FolderPlus, palette.accent, 24.0).into_any_element(),
             tr(self.language, "打开压缩包"),
             tr(self.language, "选择文件，或直接拖入窗口"),
             cx.listener(|this, _, window, cx| {
@@ -2683,8 +2676,7 @@ impl MainView {
         let new_card = start_action_card(
             palette,
             "start-new",
-            icon(IconName::Plus, palette.sub, 22.0).into_any_element(),
-            palette.hover,
+            icon(IconName::Plus, palette.sub, 24.0).into_any_element(),
             tr(self.language, "新建压缩包"),
             tr(self.language, "添加文件并选择压缩格式"),
             cx.listener(|this, _, window, cx| {
@@ -2696,6 +2688,7 @@ impl MainView {
             .flex_1()
             .items_center()
             .justify_center()
+            .bg(palette.page)
             .child(
                 div()
                     .w_full()

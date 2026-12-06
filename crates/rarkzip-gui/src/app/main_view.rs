@@ -55,6 +55,9 @@ impl MainView {
         div()
             .w(px(200.0))
             .flex_shrink_0()
+            // 面板自身允许被压缩：否则 min-height:auto 会让它按内容高度撑开，
+            // 内部的 flex_1 滚动容器就永远没有溢出，滚轮也就滚不动。
+            .min_h_0()
             .flex()
             .flex_col()
             .font_family(crate::theme::ui_font_family())
@@ -63,14 +66,30 @@ impl MainView {
             .border_color(palette.line)
             .child(
                 div()
-                    .id("tree-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
-                    .p(px(8.0))
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .children(children),
+                    .child(
+                        div()
+                            .id("tree-scroll")
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .p(px(8.0))
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.tree_scroll)
+                            .children(children),
+                    )
+                    .child(design::v_scrollbar(
+                        "tree-scrollbar",
+                        &self.tree_scroll,
+                        &palette,
+                    )),
             )
             .when(self.archive.is_some(), |this| {
                 this.child(
@@ -1244,6 +1263,7 @@ impl MainView {
         let mut panel = div()
             .w(px(200.0))
             .flex_shrink_0()
+            .min_h_0()
             .font_family(crate::theme::ui_font_family())
             .border_l_1()
             .border_color(palette.line)
@@ -1294,8 +1314,20 @@ impl MainView {
                 }),
         );
 
+        // 名称 + 尺寸信息放进独立的滚动区：长文件名、错误提示变多时
+        // 不会把面板撑出窗口，正常情况高度仍然自适应。
+        let mut meta = div()
+            .id("preview-meta")
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .w_full()
+            .max_h(px(132.0))
+            .overflow_y_scroll()
+            .track_scroll(&self.preview_scroll);
+
         if let Some(entry) = &selected {
-            panel = panel.child(
+            meta = meta.child(
                 div()
                     .text_size(crate::theme::font_px(13.0))
                     .text_color(palette.text)
@@ -1333,16 +1365,30 @@ impl MainView {
             if let Some(error) = preview_error {
                 info = info.child(div().text_color(palette.warn).child(error));
             }
-            panel = panel.child(info);
+            meta = meta.child(info);
         } else {
-            panel = panel.child(
+            meta = meta.child(
                 div()
                     .text_size(crate::theme::font_px(12.0))
                     .text_color(palette.sub)
                     .child(tr(self.language, "选择文件以预览")),
             );
         }
-        panel.into_any_element()
+        panel
+            .child(
+                div()
+                    .w_full()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .child(meta)
+                    .child(design::v_scrollbar(
+                        "preview-scrollbar",
+                        &self.preview_scroll,
+                        &palette,
+                    )),
+            )
+            .into_any_element()
     }
 
     pub(crate) fn render_status_bar(&mut self, _cx: &mut Context<Self>) -> AnyElement {
