@@ -118,7 +118,16 @@ impl MainView {
             }
             "enter" => {
                 if let Some(index) = self.selected {
-                    self.open_entry(index, window, cx);
+                    let is_text = self
+                        .archive
+                        .as_ref()
+                        .and_then(|archive| archive.info.find(index))
+                        .is_some_and(|entry| !entry.is_dir && is_text_name(&entry.path));
+                    if is_text {
+                        self.open_text_viewer(index, cx);
+                    } else {
+                        self.open_entry(index, window, cx);
+                    }
                 }
             }
             "f2" => self.open_rename_modal(window, cx),
@@ -1625,6 +1634,8 @@ impl MainView {
             self.refresh_preview(cx);
             self.show_toast(self.localized("已在右侧预览面板打开"), ToastKind::Info, cx);
             cx.notify();
+        } else if is_text_name(&entry.path) {
+            self.open_text_viewer(index, cx);
         } else {
             self.open_entry(index, window, cx);
         }
@@ -1819,6 +1830,91 @@ impl MainView {
     }
 
     // ------------------------------------------------------------------
+    // Open selected entry in the built-in text viewer
+    // ------------------------------------------------------------------
+    pub(super) fn open_text_viewer(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(archive) = &self.archive else {
+            return;
+        };
+        let Some(entry) = archive.info.find(index).cloned() else {
+            return;
+        };
+        if entry.is_dir {
+            return;
+        }
+        let archive_path = archive.path.clone();
+        let encrypted = archive.info.encrypted;
+        let archive_password = archive.password.clone();
+        if entry.size > TEXT_VIEWER_MAX_FILE_SIZE {
+            self.show_toast(
+                self.localized("文件较大，未打开文本查看器").to_string(),
+                ToastKind::Info,
+                cx,
+            );
+            return;
+        }
+        let pending = PendingAction::OpenTextViewer {
+            archive: archive_path,
+            index,
+            entry: entry.path,
+        };
+        if encrypted && archive_password.is_none() {
+            self.ensure_password(pending, cx);
+        } else {
+            self.execute_pending(pending, archive_password, cx);
+        }
+    }
+
+    fn open_text_viewer_window(
+        &mut self,
+        archive: PathBuf,
+        index: usize,
+        entry: String,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let cached = self
+            .preview
+            .cache
+            .get(&index)
+            .filter(|path| path.exists())
+            .cloned();
+        let archive_name = archive
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| archive.display().to_string());
+        let size = self
+            .archive
+            .as_ref()
+            .and_then(|state| state.info.find(index))
+            .map(|entry| entry.size)
+            .unwrap_or(0);
+        let request = crate::app::text_viewer::TextViewerRequest {
+            archive,
+            archive_name,
+            entry,
+            index,
+            size,
+            password,
+            cached,
+            language: self.language,
+            palette: self.palette,
+            dark: self.palette.dark,
+            custom_titlebar: self.settings.view.use_custom_titlebar,
+        };
+        match crate::app::text_viewer::TextViewer::open(cx, request) {
+            Ok(handle) => {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+            Err(error) => self.show_toast(
+                crate::i18n::tr_fmt(self.language, "无法打开窗口：{}", &[&error]),
+                ToastKind::Error,
+                cx,
+            ),
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Open selected entry with system program
     // ------------------------------------------------------------------
     pub(super) fn open_entry(
@@ -1966,6 +2062,13 @@ impl MainView {
                 entry,
             } => {
                 self.spawn_open_entry(archive, index, entry, password, cx);
+            }
+            PendingAction::OpenTextViewer {
+                archive,
+                index,
+                entry,
+            } => {
+                self.open_text_viewer_window(archive, index, entry, password, cx);
             }
             PendingAction::Prompt { responder, .. } => {
                 let _ = responder.send(password);
@@ -2510,6 +2613,7 @@ fn pending_path(pending: &PendingAction) -> PathBuf {
         | PendingAction::Extract { path, .. }
         | PendingAction::Verify { path } => path.clone(),
         PendingAction::OpenEntry { archive, .. } => archive.clone(),
+        PendingAction::OpenTextViewer { archive, .. } => archive.clone(),
         // 运行中任务的密码请求没有独立的归档路径；调用方不会对它调用本函数。
         PendingAction::Prompt { .. } => PathBuf::new(),
     }

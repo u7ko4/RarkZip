@@ -13,7 +13,8 @@ path = "src/main.rs"
 [dependencies]
 chrono = "0.4.45"
 crossbeam-channel = "0.5.17"
-gpui-kit = "0.9.0"
+encoding_rs = "0.8.35"
+gpui-kit = { version = "0.9.0", features = ["syntect"] }
 image = "0.25.9"
 rarkzip-cli = { path = "../rarkzip-cli" }
 rarkzip-crypt = { path = "../rarkzip-crypt" }

@@ -5,6 +5,9 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use crate::app::*;
 
+/// 右侧预览栏宽度。文本预览需要比纯图片缩略图更宽的行宽。
+const PREVIEW_PANEL_WIDTH: f32 = 240.0;
+
 /// 物理左键是否仍按下。用于窗口外松开鼠标后清理拖拽状态：
 /// GPUI 的 `on_mouse_up_out` 只对元素内的抬起可靠，窗口外抬起收不到事件。
 fn left_mouse_button_down() -> bool {
@@ -189,7 +192,7 @@ impl MainView {
     ) -> AnyElement {
         let palette = self.palette;
         let panel_width = usize::from(self.settings.view.show_tree) as f32 * 200.0
-            + usize::from(self.settings.view.preview_enabled) as f32 * 200.0;
+            + usize::from(self.settings.view.preview_enabled) as f32 * PREVIEW_PANEL_WIDTH;
         let available = window.viewport_size().width.as_f32() - panel_width - 20.0;
         let compact = available < 620.0;
 
@@ -685,6 +688,8 @@ impl MainView {
                     .on_double_click(cx.listener(move |this, _, window, cx| {
                         if is_dir {
                             this.navigate_to(entry_path.clone(), cx);
+                        } else if is_text_name(&entry_path) {
+                            this.open_text_viewer(index, cx);
                         } else {
                             this.open_entry(index, window, cx);
                         }
@@ -1201,6 +1206,8 @@ impl MainView {
                 .on_double_click(cx.listener(move |this, _, window, cx| {
                     if is_dir {
                         this.navigate_to(entry_path.clone(), cx);
+                    } else if is_text_name(&entry_path) {
+                        this.open_text_viewer(index, cx);
                     } else {
                         this.open_entry(index, window, cx);
                     }
@@ -1294,11 +1301,20 @@ impl MainView {
             .selected
             .and_then(|index| archive.info.find(index).cloned());
         let image_path = self.preview.image_path.clone();
+        let text_content = self.preview.text.as_ref().map(|text| text.content.clone());
+        let text_meta = self
+            .preview
+            .text
+            .as_ref()
+            .map(|text| (text.lines, text.encoding, text.truncated));
         let dimensions = self.preview.dimensions;
         let preview_error = self.preview.error.clone();
+        let selected_is_text = selected
+            .as_ref()
+            .is_some_and(|entry| !entry.is_dir && is_text_name(&entry.path));
 
         let mut panel = div()
-            .w(px(200.0))
+            .w(px(PREVIEW_PANEL_WIDTH))
             .flex_shrink_0()
             .min_h_0()
             .font_family(crate::theme::ui_font_family())
@@ -1313,9 +1329,40 @@ impl MainView {
             div()
                 .text_size(crate::theme::font_px(12.0))
                 .text_color(palette.sub)
-                .child(tr(self.language, "图像预览")),
+                .child(if text_content.is_some() || selected_is_text {
+                    tr(self.language, "文本预览")
+                } else {
+                    tr(self.language, "图像预览")
+                }),
         );
-        panel = panel.child(
+        let body = if let Some(content) = text_content {
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .w_full()
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(palette.line)
+                .bg(palette.panel)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .id("preview-text-scroll")
+                        .debug_selector(|| "preview-text-scroll".to_string())
+                        .size_full()
+                        .overflow_y_scroll()
+                        .p(px(10.0))
+                        .child(
+                            div()
+                                .w_full()
+                                .font_family("Cascadia Mono")
+                                .text_size(crate::theme::font_px(11.5))
+                                .text_color(palette.text)
+                                .child(content),
+                        ),
+                )
+        } else {
             div()
                 .flex_1()
                 .min_h_0()
@@ -1340,16 +1387,19 @@ impl MainView {
                                     IconName::Folder
                                 } else if is_image_name(&entry.path) {
                                     IconName::Image
-                                } else {
+                                } else if is_text_name(&entry.path) {
                                     IconName::FileText
+                                } else {
+                                    IconName::File
                                 }
                             })
                             .unwrap_or(IconName::Image),
                         palette.sub,
                         40.0,
                     ))
-                }),
-        );
+                })
+        };
+        panel = panel.child(body);
 
         // 名称 + 尺寸信息放进独立的滚动区：长文件名、错误提示变多时
         // 不会把面板撑出窗口，正常情况高度仍然自适应。
@@ -1387,7 +1437,19 @@ impl MainView {
                 .gap(px(3.0))
                 .text_size(crate::theme::font_px(12.0))
                 .text_color(palette.sub);
-            if let Some((width, height)) = dimensions {
+            if let Some((lines, encoding, truncated)) = text_meta {
+                info = info.child(format!(
+                    "{encoding} · {}",
+                    crate::i18n::tr_fmt(self.language, "{} 行", &[&lines])
+                ));
+                if truncated {
+                    info = info.child(
+                        div()
+                            .text_color(palette.muted)
+                            .child(tr(self.language, "仅显示前部分内容")),
+                    );
+                }
+            } else if let Some((width, height)) = dimensions {
                 info = info.child(format!("{width} × {height} · {kind}"));
             } else {
                 info = info.child(kind);

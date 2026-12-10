@@ -283,6 +283,7 @@ impl MainView {
             PendingAction::Extract { .. } => self.localized("解压"),
             PendingAction::Verify { .. } => self.localized("校验"),
             PendingAction::OpenEntry { .. } => self.localized("打开文件"),
+            PendingAction::OpenTextViewer { .. } => self.localized("查看文本"),
             PendingAction::Prompt { .. } => self.localized("继续解压"),
         };
         let archive_name = archive

@@ -36,6 +36,7 @@ mod main_view;
 mod menu;
 mod settings_view;
 mod signature_view;
+mod text_viewer;
 
 pub(crate) use dropdown::DropdownKind;
 
@@ -372,10 +373,30 @@ struct ArchiveState {
 struct PreviewState {
     entry: Option<usize>,
     image_path: Option<PathBuf>,
+    text: Option<TextPreview>,
     dimensions: Option<(u32, u32)>,
     error: Option<String>,
     cache: HashMap<usize, PathBuf>,
     generation: u64,
+}
+
+/// 文本预览：正文、编码、行数，以及是否因体积/行数上限被截断。
+#[derive(Debug)]
+struct TextPreview {
+    content: SharedString,
+    encoding: &'static str,
+    lines: usize,
+    truncated: bool,
+}
+
+/// `refresh_preview` 的后台结果：图片给路径和尺寸，文本给已解码的正文。
+#[derive(Debug)]
+enum PreviewContent {
+    Image {
+        path: PathBuf,
+        dimensions: Option<(u32, u32)>,
+    },
+    Text(TextPreview),
 }
 
 #[derive(Debug, Clone)]
@@ -391,6 +412,12 @@ enum PendingAction {
         path: PathBuf,
     },
     OpenEntry {
+        archive: PathBuf,
+        index: usize,
+        entry: String,
+    },
+    /// 在独立文本查看器中打开归档内的文本条目。
+    OpenTextViewer {
         archive: PathBuf,
         index: usize,
         entry: String,
@@ -703,7 +730,7 @@ pub struct MainView {
 struct PreviewEvent {
     generation: u64,
     entry: usize,
-    result: Result<(PathBuf, Option<(u32, u32)>), String>,
+    result: Result<PreviewContent, String>,
 }
 
 #[derive(Debug)]
@@ -1189,13 +1216,22 @@ impl MainView {
                 && self.preview.entry == Some(event.entry)
             {
                 match event.result {
-                    Ok((path, dimensions)) => {
+                    Ok(PreviewContent::Image { path, dimensions }) => {
                         self.preview.image_path = Some(path);
+                        self.preview.text = None;
                         self.preview.dimensions = dimensions;
+                        self.preview.error = None;
+                    }
+                    Ok(PreviewContent::Text(text)) => {
+                        self.preview.image_path = None;
+                        self.preview.dimensions = None;
+                        self.preview.text = Some(text);
                         self.preview.error = None;
                     }
                     Err(error) => {
                         self.preview.image_path = None;
+                        self.preview.text = None;
+                        self.preview.dimensions = None;
                         self.preview.error = Some(error);
                     }
                 }
@@ -1840,8 +1876,14 @@ impl MainView {
     fn refresh_preview(&mut self, _cx: &mut Context<Self>) {
         self.preview.generation += 1;
         self.preview.image_path = None;
+        self.preview.text = None;
         self.preview.dimensions = None;
         self.preview.error = None;
+        // 面板收起时不做抽取；重新打开时会再次触发 refresh_preview。
+        if !self.settings.view.preview_enabled {
+            self.preview.entry = None;
+            return;
+        }
         let Some(archive) = &self.archive else {
             self.preview.entry = None;
             return;
@@ -1857,12 +1899,24 @@ impl MainView {
         if entry.is_dir {
             return;
         }
-        if let Some(path) = self.preview.cache.get(&index).filter(|path| path.exists()) {
-            self.preview.image_path = Some(path.clone());
-            self.preview.dimensions = image::image_dimensions(path).ok();
+        let is_text = is_text_name(&entry.path);
+        if !is_text && !is_image_name(&entry.path) {
             return;
         }
-        if !is_image_name(&entry.path) {
+        if is_text && entry.size > TEXT_PREVIEW_MAX_FILE_SIZE {
+            self.preview.error = Some(self.localized("文件较大，未生成文本预览").to_string());
+            return;
+        }
+        if let Some(path) = self.preview.cache.get(&index).filter(|path| path.exists()) {
+            if is_text {
+                match read_text_preview(path, self.language) {
+                    Ok(text) => self.preview.text = Some(text),
+                    Err(error) => self.preview.error = Some(error),
+                }
+            } else {
+                self.preview.image_path = Some(path.clone());
+                self.preview.dimensions = image::image_dimensions(path).ok();
+            }
             return;
         }
         if archive.info.encrypted && archive.password.is_none() {
@@ -1882,14 +1936,26 @@ impl MainView {
         let password = archive.password.clone();
         let entry_path = entry.path.clone();
         let cache_path = preview_cache_path(&archive_path, index, &entry_path);
+        let language = self.language;
         std::thread::spawn(move || {
-            let result = extract_preview(
-                &archive_path,
-                password.as_deref(),
-                index,
-                &entry_path,
-                &cache_path,
-            );
+            let result = if is_text {
+                load_text_preview(
+                    &archive_path,
+                    password.as_deref(),
+                    index,
+                    &entry_path,
+                    &cache_path,
+                    language,
+                )
+            } else {
+                load_image_preview(
+                    &archive_path,
+                    password.as_deref(),
+                    index,
+                    &entry_path,
+                    &cache_path,
+                )
+            };
             let _ = sender.send(PreviewEvent {
                 generation,
                 entry: index,
@@ -2521,6 +2587,270 @@ fn is_image_name(name: &str) -> bool {
     )
 }
 
+/// 文本预览最多读取的体积。超过后不再抽取，避免把 GB 级日志拖进临时目录。
+const TEXT_PREVIEW_MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
+/// 预览面板较窄，只需开头一小段；正文、行数和单行长度都收紧。
+const TEXT_PREVIEW_LIMITS: TextReadLimits = TextReadLimits {
+    max_bytes: 256 * 1024,
+    max_lines: 2000,
+    max_line_chars: 1200,
+};
+
+/// 独立文本查看器允许抽取的最大条目体积。
+const TEXT_VIEWER_MAX_FILE_SIZE: u64 = 32 * 1024 * 1024;
+/// 查看器读取/解码上限；编辑器本身可处理约 5 万行。
+const TEXT_VIEWER_LIMITS: TextReadLimits = TextReadLimits {
+    max_bytes: 4 * 1024 * 1024,
+    max_lines: 50_000,
+    max_line_chars: 8000,
+};
+
+#[derive(Debug, Clone, Copy)]
+struct TextReadLimits {
+    max_bytes: usize,
+    max_lines: usize,
+    max_line_chars: usize,
+}
+
+/// 常见文本扩展名，以及没有扩展名的常见文本文件。
+fn is_text_name(name: &str) -> bool {
+    let path = Path::new(name);
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if file_name.starts_with(".env")
+        || matches!(
+            file_name.as_str(),
+            "makefile"
+                | "dockerfile"
+                | "gemfile"
+                | "rakefile"
+                | "procfile"
+                | "readme"
+                | "license"
+                | "licence"
+                | "changelog"
+                | "authors"
+                | "notice"
+                | "copying"
+                | ".gitignore"
+                | ".gitattributes"
+                | ".editorconfig"
+                | ".dockerignore"
+                | ".npmrc"
+                | ".nvmrc"
+                | ".prettierrc"
+                | ".eslintrc"
+                | ".babelrc"
+        )
+    {
+        return true;
+    }
+    matches!(
+        path.extension()
+            .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+            .as_deref(),
+        Some(
+            "txt"
+                | "text"
+                | "md"
+                | "markdown"
+                | "mdx"
+                | "rst"
+                | "log"
+                | "json"
+                | "jsonl"
+                | "jsonc"
+                | "xml"
+                | "xsl"
+                | "xslt"
+                | "svg"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "ini"
+                | "cfg"
+                | "conf"
+                | "config"
+                | "properties"
+                | "env"
+                | "csv"
+                | "tsv"
+                | "html"
+                | "htm"
+                | "xhtml"
+                | "css"
+                | "scss"
+                | "sass"
+                | "less"
+                | "js"
+                | "mjs"
+                | "cjs"
+                | "jsx"
+                | "ts"
+                | "tsx"
+                | "vue"
+                | "svelte"
+                | "rs"
+                | "c"
+                | "h"
+                | "cc"
+                | "cpp"
+                | "cxx"
+                | "hpp"
+                | "hh"
+                | "java"
+                | "kt"
+                | "kts"
+                | "cs"
+                | "go"
+                | "py"
+                | "pyw"
+                | "rb"
+                | "php"
+                | "swift"
+                | "m"
+                | "mm"
+                | "lua"
+                | "pl"
+                | "pm"
+                | "sh"
+                | "bash"
+                | "zsh"
+                | "fish"
+                | "bat"
+                | "cmd"
+                | "ps1"
+                | "psm1"
+                | "sql"
+                | "r"
+                | "dart"
+                | "scala"
+                | "clj"
+                | "cljs"
+                | "ex"
+                | "exs"
+                | "erl"
+                | "hrl"
+                | "hs"
+                | "nim"
+                | "zig"
+                | "v"
+                | "asm"
+                | "s"
+                | "diff"
+                | "patch"
+                | "tex"
+                | "bib"
+                | "gradle"
+                | "lock"
+                | "mod"
+                | "sum"
+                | "pem"
+        )
+    )
+}
+
+/// 预览面板的单行排版较窄，把制表符展开成空格；查看器则保留制表符交给编辑器。
+fn read_text_preview(path: &Path, language: Language) -> Result<TextPreview, String> {
+    read_text_file(path, TEXT_PREVIEW_LIMITS, language, true)
+}
+
+/// 从已抽取到临时目录的文件里读一段文本。识别 BOM（UTF-8 / UTF-16），
+/// 其余按 UTF-8、GBK 依次尝试；含 NUL 且没有 UTF-16 BOM 的文件按二进制处理。
+fn read_text_file(
+    path: &Path,
+    limits: TextReadLimits,
+    language: Language,
+    expand_tabs: bool,
+) -> Result<TextPreview, String> {
+    use std::io::Read as _;
+    let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(limits.max_bytes as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut truncated = bytes.len() > limits.max_bytes;
+    if truncated {
+        bytes.truncate(limits.max_bytes);
+    }
+    let Some((decoded, encoding)) = decode_text_bytes(&bytes) else {
+        return Err(tr(language, "该文件不是可显示的文本").to_string());
+    };
+    let mut content = String::with_capacity(decoded.len());
+    let mut lines = 0usize;
+    for raw_line in decoded.lines() {
+        if lines >= limits.max_lines {
+            truncated = true;
+            break;
+        }
+        let expanded = if expand_tabs {
+            raw_line.replace('\t', "    ")
+        } else {
+            raw_line.to_string()
+        };
+        let mut line = expanded
+            .chars()
+            .filter(|ch| !ch.is_control() || (!expand_tabs && *ch == '\t'))
+            .collect::<String>();
+        if line.chars().count() > limits.max_line_chars {
+            line = line.chars().take(limits.max_line_chars).collect();
+            truncated = true;
+        }
+        content.push_str(&line);
+        content.push('\n');
+        lines += 1;
+    }
+    if lines == 0 {
+        content = tr(language, "空文件").to_string();
+        lines = 1;
+    }
+    Ok(TextPreview {
+        content: SharedString::from(content),
+        encoding,
+        lines,
+        truncated,
+    })
+}
+
+/// 解码文本字节：优先识别 BOM（UTF-8 / UTF-16），其余按 UTF-8、GBK 依次尝试。
+/// 含 NUL 且没有 UTF-16 BOM 的内容按二进制处理，返回 `None`。
+fn decode_text_bytes(bytes: &[u8]) -> Option<(String, &'static str)> {
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return Some((decode_utf16(rest, true), "UTF-16 LE"));
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return Some((decode_utf16(rest, false), "UTF-16 BE"));
+    }
+    if bytes.iter().take(8192).any(|byte| *byte == 0) {
+        return None;
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some((text.to_string(), "UTF-8")),
+        // 截断点可能落在多字节字符中间：只损坏了尾部几个字节时仍按 UTF-8 显示。
+        Err(error) if error.valid_up_to() + 3 >= bytes.len() => {
+            Some((String::from_utf8_lossy(bytes).into_owned(), "UTF-8"))
+        }
+        Err(_) => {
+            let (text, _, _) = encoding_rs::GBK.decode(bytes);
+            Some((text.into_owned(), "GBK"))
+        }
+    }
+}
+
+fn decode_utf16(bytes: &[u8], little_endian: bool) -> String {
+    let units = bytes.chunks_exact(2).map(|pair| {
+        if little_endian {
+            u16::from_le_bytes([pair[0], pair[1]])
+        } else {
+            u16::from_be_bytes([pair[0], pair[1]])
+        }
+    });
+    String::from_utf16_lossy(&units.collect::<Vec<_>>())
+}
+
 fn preview_cache_path(archive: &Path, index: usize, entry: &str) -> PathBuf {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
@@ -2541,13 +2871,13 @@ fn preview_cache_path(archive: &Path, index: usize, entry: &str) -> PathBuf {
         ))
 }
 
-fn extract_preview(
+fn extract_entry(
     archive: &Path,
     password: Option<&str>,
     index: usize,
     entry: &str,
     target: &Path,
-) -> Result<(PathBuf, Option<(u32, u32)>), String> {
+) -> Result<PathBuf, String> {
     let dir = target
         .parent()
         .map(Path::to_path_buf)
@@ -2568,8 +2898,31 @@ fn extract_preview(
     if extracted.exists() {
         std::fs::rename(&extracted, target).map_err(|error| error.to_string())?;
     }
-    let dimensions = image::image_dimensions(target).ok();
-    Ok((target.to_path_buf(), dimensions))
+    Ok(target.to_path_buf())
+}
+
+fn load_image_preview(
+    archive: &Path,
+    password: Option<&str>,
+    index: usize,
+    entry: &str,
+    target: &Path,
+) -> Result<PreviewContent, String> {
+    let path = extract_entry(archive, password, index, entry, target)?;
+    let dimensions = image::image_dimensions(&path).ok();
+    Ok(PreviewContent::Image { path, dimensions })
+}
+
+fn load_text_preview(
+    archive: &Path,
+    password: Option<&str>,
+    index: usize,
+    entry: &str,
+    target: &Path,
+    language: Language,
+) -> Result<PreviewContent, String> {
+    let path = extract_entry(archive, password, index, entry, target)?;
+    read_text_preview(&path, language).map(PreviewContent::Text)
 }
 
 fn short_hash(hash: &str) -> String {
@@ -3631,6 +3984,226 @@ mod crypt_ui_tests {
         assert!(
             visual.debug_bounds("crypt-stego-embed").is_some(),
             "隐写页未渲染制作按钮"
+        );
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::{decode_text_bytes, is_text_name, read_text_preview, TEXT_PREVIEW_LIMITS};
+    use crate::i18n::Language;
+
+    #[test]
+    fn recognises_common_text_names() {
+        for name in [
+            "readme.md",
+            "notes.txt",
+            "main.rs",
+            "package.json",
+            "settings.toml",
+            "app.yaml",
+            "build.sh",
+            "Makefile",
+            "LICENSE",
+            "CHANGELOG",
+            ".gitignore",
+            ".env",
+            "a/b/Cargo.lock",
+        ] {
+            assert!(is_text_name(name), "{name} 应识别为文本");
+        }
+        for name in ["photo.png", "archive.zip", "movie.mp4", "data.bin", "noext"] {
+            assert!(!is_text_name(name), "{name} 不应识别为文本");
+        }
+    }
+
+    #[test]
+    fn decodes_utf8_with_and_without_bom() {
+        let (text, encoding) = decode_text_bytes("你好，世界\nsecond line".as_bytes()).unwrap();
+        assert_eq!(text, "你好，世界\nsecond line");
+        assert_eq!(encoding, "UTF-8");
+
+        let mut with_bom = vec![0xEF, 0xBB, 0xBF];
+        with_bom.extend_from_slice("bom text".as_bytes());
+        let (text, encoding) = decode_text_bytes(&with_bom).unwrap();
+        assert_eq!(text, "bom text");
+        assert_eq!(encoding, "UTF-8");
+    }
+
+    #[test]
+    fn decodes_utf16_with_bom() {
+        let mut little = vec![0xFF, 0xFE];
+        for unit in "Windows 记事本".encode_utf16() {
+            little.extend_from_slice(&unit.to_le_bytes());
+        }
+        let (text, encoding) = decode_text_bytes(&little).unwrap();
+        assert_eq!(text, "Windows 记事本");
+        assert_eq!(encoding, "UTF-16 LE");
+
+        let mut big = vec![0xFE, 0xFF];
+        for unit in "大端文本".encode_utf16() {
+            big.extend_from_slice(&unit.to_be_bytes());
+        }
+        let (text, encoding) = decode_text_bytes(&big).unwrap();
+        assert_eq!(text, "大端文本");
+        assert_eq!(encoding, "UTF-16 BE");
+    }
+
+    #[test]
+    fn falls_back_to_gbk_for_legacy_chinese() {
+        let (bytes, _, _) = encoding_rs::GBK.encode("中文测试");
+        let (text, encoding) = decode_text_bytes(&bytes).unwrap();
+        assert_eq!(text, "中文测试");
+        assert_eq!(encoding, "GBK");
+    }
+
+    #[test]
+    fn reads_text_and_reports_lines() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("readme.md");
+        std::fs::write(&path, "# 标题\nline two\n\tindented").unwrap();
+        let preview = read_text_preview(&path, Language::Zh).unwrap();
+        assert_eq!(preview.lines, 3);
+        assert!(!preview.truncated);
+        assert_eq!(preview.encoding, "UTF-8");
+        assert!(preview.content.contains("    indented"));
+    }
+
+    #[test]
+    fn refuses_binary_and_caps_line_count() {
+        let temp = tempfile::tempdir().unwrap();
+        let binary = temp.path().join("data.bin");
+        std::fs::write(&binary, [0x50, 0x4B, 0x00, 0x03]).unwrap();
+        assert!(read_text_preview(&binary, Language::Zh).is_err());
+
+        let long = temp.path().join("long.txt");
+        let body = "line\n".repeat(TEXT_PREVIEW_LIMITS.max_lines + 20);
+        std::fs::write(&long, body).unwrap();
+        let preview = read_text_preview(&long, Language::Zh).unwrap();
+        assert_eq!(preview.lines, TEXT_PREVIEW_LIMITS.max_lines);
+        assert!(preview.truncated);
+    }
+}
+
+#[cfg(test)]
+mod archive_preview_ui_tests {
+    use std::time::{Duration, Instant};
+
+    use gpui_kit::{AppContext, Modifiers, TestAppContext, VisualTestContext};
+    use rarkzip_engine::create::{create_archive, CreateOptions};
+    use rarkzip_engine::progress::NoopSink;
+    use rarkzip_engine::OpenOptions;
+
+    use super::MainView;
+
+    struct LocalAppDataGuard {
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl LocalAppDataGuard {
+        fn set(path: &std::path::Path) -> Self {
+            let previous = std::env::var_os("LOCALAPPDATA");
+            std::env::set_var("LOCALAPPDATA", path);
+            Self { previous }
+        }
+    }
+
+    impl Drop for LocalAppDataGuard {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(value) => std::env::set_var("LOCALAPPDATA", value),
+                None => std::env::remove_var("LOCALAPPDATA"),
+            }
+        }
+    }
+
+    fn pump(visual: &mut VisualTestContext) {
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    /// 打开归档并选中常见文本文件时，预览面板应显示提取出来的文本，
+    /// 而不是继续停在图像空态。
+    #[cfg(debug_assertions)]
+    #[gpui_kit::test]
+    fn text_entry_renders_text_preview(cx: &mut TestAppContext) {
+        let _serial = crate::UI_TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let temp = tempfile::tempdir().unwrap();
+        let _env = LocalAppDataGuard::set(temp.path());
+        let data_dir = temp.path().join("RarkZip");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::write(
+            data_dir.join("settings.json"),
+            r#"{"view":{"preview_enabled":true,"panels_defaulted":true}}"#,
+        )
+        .unwrap();
+        cx.update(gpui_kit::init);
+
+        let source_dir = temp.path().join("source");
+        std::fs::create_dir_all(&source_dir).unwrap();
+        let text_path = source_dir.join("readme.md");
+        std::fs::write(&text_path, "# RarkZip preview\n\n常见文本文件。\n").unwrap();
+        let archive_path = temp.path().join("demo.zip");
+        create_archive(
+            &[text_path],
+            &archive_path,
+            &CreateOptions::default(),
+            &NoopSink,
+        )
+        .unwrap();
+        let info = rarkzip_engine::open_archive(&archive_path, &OpenOptions::default()).unwrap();
+        let index = info
+            .entries
+            .iter()
+            .find(|entry| entry.path.ends_with("readme.md"))
+            .map(|entry| entry.index)
+            .expect("归档中没有 readme.md");
+
+        let (view, visual) =
+            cx.add_window_view(|window, cx| MainView::new(window, cx, None, None, None));
+        pump(visual);
+        visual.update_entity(&view, |view, cx| {
+            view.install_archive(archive_path.clone(), info, None, cx);
+            view.select_entry_with_modifiers(index, &Modifiers::default(), cx);
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let ready = visual.update_entity(&view, |view, cx| {
+                view.drain_events(cx);
+                view.preview.text.is_some()
+            });
+            if ready {
+                break;
+            }
+            assert!(Instant::now() < deadline, "文本预览提取超时");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        pump(visual);
+
+        assert!(
+            visual.debug_bounds("preview-text-scroll").is_some(),
+            "文本预览滚动区未渲染"
+        );
+        visual.update_entity(&view, |view, _| {
+            let text = view.preview.text.as_ref().expect("缺少文本预览状态");
+            assert_eq!(text.encoding, "UTF-8");
+            assert_eq!(text.lines, 3);
+            assert!(!text.truncated);
+            assert!(text.content.contains("RarkZip preview"));
+            assert!(text.content.contains("常见文本文件"));
+        });
+
+        let windows_before = visual.windows().len();
+        visual.update_entity(&view, |view, cx| view.open_text_viewer(index, cx));
+        assert_eq!(
+            visual.windows().len(),
+            windows_before + 1,
+            "文本查看器窗口未打开"
         );
     }
 }
