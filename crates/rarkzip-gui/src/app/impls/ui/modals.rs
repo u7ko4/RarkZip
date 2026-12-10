@@ -244,7 +244,7 @@ impl MainView {
             .top_0()
             .left_0()
             .size_full()
-            .bg(palette.overlay)
+            .bg(palette.veil)
             // 弹窗打开时阻断背后列表/文件的滚轮与鼠标交互，避免背景跟着滚动。
             .occlude()
             .on_scroll(cx.listener(|_, _, _, cx| cx.stop_propagation()))
@@ -467,22 +467,19 @@ impl MainView {
             );
         }
         let footer = vec![
-            design::secondary_action(
+            design::dialog_secondary_button(
                 &palette,
                 "password-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
-            design::primary_icon_action(
+            ),
+            design::dialog_primary_button(
+                &palette,
                 "password-ok",
                 self.localized("解锁"),
-                IconName::Lock,
-                &palette,
                 false,
                 cx.listener(|this, _, _, cx| this.submit_password(cx)),
-            )
-            .into_any_element(),
+            ),
         ];
         design::modal_shell(
             &palette,
@@ -549,22 +546,19 @@ impl MainView {
                 .into_any_element(),
         ];
         let footer = vec![
-            design::secondary_action(
+            design::dialog_secondary_button(
                 &palette,
                 "rename-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
-            design::primary_icon_action(
+            ),
+            design::dialog_primary_button(
+                &palette,
                 "rename-save",
                 self.localized("保存"),
-                IconName::Check,
-                &palette,
                 false,
                 cx.listener(|this, _, _, cx| this.submit_rename(cx)),
-            )
-            .into_any_element(),
+            ),
         ];
         design::modal_shell(
             &palette,
@@ -625,22 +619,19 @@ impl MainView {
                 .into_any_element(),
         ];
         let footer = vec![
-            design::secondary_action(
+            design::dialog_secondary_button(
                 &palette,
                 "new-folder-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
-            design::primary_icon_action(
+            ),
+            design::dialog_primary_button(
+                &palette,
                 "new-folder-create",
                 self.localized("创建"),
-                IconName::FolderPlus,
-                &palette,
                 false,
                 cx.listener(|this, _, _, cx| this.submit_new_folder(cx)),
-            )
-            .into_any_element(),
+            ),
         ];
         design::modal_shell(
             &palette,
@@ -674,22 +665,19 @@ impl MainView {
                 .into_any_element(),
         ];
         let footer = vec![
-            design::secondary_action(
+            design::dialog_secondary_button(
                 &palette,
                 "comment-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
-            design::primary_icon_action(
+            ),
+            design::dialog_primary_button(
+                &palette,
                 "comment-save",
                 self.localized("保存"),
-                IconName::Check,
-                &palette,
                 false,
                 cx.listener(|this, _, _, cx| this.submit_comment(cx)),
-            )
-            .into_any_element(),
+            ),
         ];
         design::modal_shell(
             &palette,
@@ -1147,44 +1135,23 @@ impl MainView {
             );
         }
         let footer = vec![
-            design::secondary_action(
+            design::dialog_secondary_button(
                 &palette,
                 "pw-delete-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
-            div()
-                .id("pw-delete-confirm")
-                .role(Role::Button)
-                .aria_label(self.localized("删除"))
-                .h(px(crate::components::CONTROL_HEIGHT))
-                .px(px(16.0))
-                .rounded(px(crate::theme::RADIUS_CONTROL))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(palette.bad)
-                .text_color(palette.white)
-                .text_size(crate::theme::body())
-                .cursor_pointer()
-                .hover(|style| style.bg(palette.bad))
-                .on_click(cx.listener(move |this, _, _, cx| {
+            ),
+            design::dialog_danger_button(
+                &palette,
+                "pw-delete-confirm",
+                self.localized("删除"),
+                cx.listener(move |this, _, _, cx| {
                     this.password_book.remove(index);
-                    if let Err(error) = this.password_book.save() {
-                        this.show_toast(
-                            crate::i18n::tr_fmt(this.language, "保存密码本失败：{}", &[&error]),
-                            ToastKind::Error,
-                            cx,
-                        );
-                    } else {
-                        this.show_toast(this.localized("已删除密码"), ToastKind::Success, cx);
-                    }
+                    let _ = this.password_book.save();
                     this.modal = None;
                     cx.notify();
-                }))
-                .child(self.localized("删除"))
-                .into_any_element(),
+                }),
+            ),
         ];
         design::modal_shell(
             &palette,
@@ -1853,7 +1820,7 @@ impl MainView {
             ("encoding", self.localized("编码"), IconName::Globe),
         ];
         let total = entries.len() + 1;
-        let mut rows = design::row_list(&palette)
+        let mut rows = design::row_list()
             .id("toolbar-list")
             .flex_1()
             .min_h_0()
@@ -1929,28 +1896,23 @@ impl MainView {
 
         let body = vec![rows.into_any_element()];
         let footer = vec![
-            design::secondary_icon_action(
+            design::dialog_secondary_button(
                 &palette,
                 "toolbar-reset",
                 self.localized("全部显示"),
-                IconName::RotateCcw,
-                palette.text,
                 cx.listener(|this, _, _, cx| {
                     this.settings.general.hidden_toolbar_buttons.clear();
                     this.save_settings();
                     cx.notify();
                 }),
-            )
-            .into_any_element(),
-            design::primary_icon_action(
+            ),
+            design::dialog_primary_button(
+                &palette,
                 "toolbar-done",
                 self.localized("完成"),
-                IconName::Check,
-                &palette,
                 false,
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
+            ),
         ];
         design::modal_shell_fill(
             &palette,
@@ -2001,10 +1963,7 @@ impl MainView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .rounded(px(crate::theme::RADIUS_OVERLAY))
-            .border_1()
-            .border_color(palette.line);
+            .overflow_y_scroll();
         for (index, key) in order.iter().enumerate() {
             let Some(column) = SortColumn::from_key(key) else {
                 continue;
@@ -2216,12 +2175,10 @@ impl MainView {
 
         let body = vec![rows.into_any_element()];
         let footer = vec![
-            design::secondary_icon_action(
+            design::dialog_secondary_button(
                 &palette,
                 "columns-reset",
                 self.localized("恢复默认"),
-                IconName::RotateCcw,
-                palette.text,
                 cx.listener(|this, _, _, cx| {
                     let defaults = rarkzip_engine::ViewSettings::default();
                     this.settings.view.column_order = defaults.column_order;
@@ -2230,17 +2187,14 @@ impl MainView {
                     this.save_settings();
                     cx.notify();
                 }),
-            )
-            .into_any_element(),
-            design::primary_icon_action(
+            ),
+            design::dialog_primary_button(
+                &palette,
                 "columns-done",
                 self.localized("完成"),
-                IconName::Check,
-                &palette,
                 false,
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
-            )
-            .into_any_element(),
+            ),
         ];
         design::modal_shell_fill(
             &palette,

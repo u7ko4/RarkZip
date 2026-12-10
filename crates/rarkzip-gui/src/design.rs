@@ -4,6 +4,7 @@
 //! 这里的辅助函数只负责外观与交互语义，业务状态仍由 `MainView` 持有。
 
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -80,22 +81,29 @@ pub fn v_scrollbar_sized<H: ScrollbarHandle + Clone>(
         .into_any_element()
 }
 
-/// 浮层投影：只给菜单、下拉、弹窗这类真正浮在内容之上的元素用。
-///
-/// 亮色下改用"接触阴影"（`y=0`，小 sigma）替代 1px 描边：
-/// 描边比紧挨着它的阴影更黑，在白色纸面上会读成一笔画上去的线；
-/// 接触阴影在边缘最暗、两三像素内淡出，分层靠光感而不是靠线。
-pub fn popup_shadow() -> Vec<BoxShadow> {
-    if crate::theme::mica_on() {
-        // 材质下浮层要压过背后的纹理，阴影给足。
+/// 对话框/大浮层的投影，参数对齐 dmrs 的 `elev_dialog`：
+/// 浅色两层接触影，深色两层外影 + 内侧发丝线。面积大的面板需要比
+/// 菜单重一档，但不再用旧版那种发黑的重阴影。
+pub fn elev_dialog(palette: &Palette) -> Vec<BoxShadow> {
+    let shadow = |hex: u32, alpha: f32, y: f32, blur: f32| {
+        BoxShadow::new(px(0.0), px(y), crate::theme::color(hex).opacity(alpha))
+            .blur_radius(px(blur))
+    };
+    if palette.dark {
         vec![
-            BoxShadow::new(px(0.0), px(3.0), hsla(0.0, 0.0, 0.0, 0.16)).blur_radius(px(8.0)),
-            BoxShadow::new(px(0.0), px(1.0), hsla(0.0, 0.0, 0.0, 0.20)).blur_radius(px(2.0)),
+            shadow(0x000000, 0.35, 1.0, 3.0),
+            shadow(0x000000, 0.40, 6.0, 12.0),
+            BoxShadow::new(
+                px(0.0),
+                px(0.0),
+                crate::theme::color(0xCDD0D5).opacity(0.14),
+            )
+            .inset(),
         ]
     } else {
         vec![
-            BoxShadow::new(px(0.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.10)).blur_radius(px(12.0)),
-            BoxShadow::new(px(0.0), px(1.0), hsla(0.0, 0.0, 0.0, 0.06)).blur_radius(px(3.0)),
+            shadow(0x141414, 0.16, 0.0, 2.0),
+            shadow(0x141414, 0.16, 3.0, 8.0),
         ]
     }
 }
@@ -355,6 +363,126 @@ pub fn action_button(
         };
     }
     button.into_any_element()
+}
+
+/// 对话框底部按钮的色调。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DialogTone {
+    Primary,
+    Secondary,
+    Danger,
+}
+
+/// 对话框主按钮：对齐 dmrs 的 `dlg_btn`。
+/// 32 高 / 左右 14 / 圆角 8 / 12.5 字，实心强调色，不带图标。
+pub fn dialog_primary_button(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    disabled: bool,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    dialog_button(palette, id, label, DialogTone::Primary, disabled, onclick)
+}
+
+/// 对话框次按钮：透明底 + `line_strong` 描边，悬停加 wash。
+pub fn dialog_secondary_button(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    dialog_button(palette, id, label, DialogTone::Secondary, false, onclick)
+}
+
+/// 对话框危险按钮：实心 `bad`，用于不可撤销的删除/退出。
+pub fn dialog_danger_button(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    dialog_button(palette, id, label, DialogTone::Danger, false, onclick)
+}
+
+fn dialog_button(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    tone: DialogTone,
+    disabled: bool,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label = label.into();
+    let id = id.into();
+    let debug_id = id.to_string();
+    let mut button = div()
+        .id(id)
+        .debug_selector(move || debug_id.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .h(px(CONTROL_HEIGHT))
+        .px(px(14.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_MD))
+        .text_size(crate::theme::font_px(12.5));
+
+    match (tone, disabled) {
+        (DialogTone::Primary, false) => {
+            button = button
+                .bg(palette.accent)
+                .text_color(palette.accent_text)
+                .font_weight(FontWeight::MEDIUM);
+        }
+        (DialogTone::Primary, true) => {
+            button = button.bg(palette.line).text_color(palette.muted);
+        }
+        (DialogTone::Secondary, false) => {
+            button = button
+                .border_1()
+                .border_color(palette.line_strong)
+                .text_color(palette.text);
+        }
+        (DialogTone::Secondary, true) => {
+            button = button
+                .border_1()
+                .border_color(palette.line)
+                .text_color(palette.muted);
+        }
+        (DialogTone::Danger, false) => {
+            button = button
+                .bg(palette.bad)
+                .text_color(palette.accent_text)
+                .font_weight(FontWeight::MEDIUM);
+        }
+        (DialogTone::Danger, true) => {
+            button = button.bg(palette.line).text_color(palette.muted);
+        }
+    }
+
+    if disabled {
+        button = button.cursor_default();
+    } else {
+        button = match tone {
+            DialogTone::Primary => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.accent_hover))
+                .active(|style| style.bg(palette.accent_active)),
+            DialogTone::Secondary => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.hover).border_color(palette.line))
+                .active(|style| style.bg(palette.hover_strong)),
+            DialogTone::Danger => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.bad_hover))
+                .active(|style| style.bg(palette.bad)),
+        }
+        .on_click(handler(onclick));
+    }
+    button.child(label).into_any_element()
 }
 
 /// 分段控件的容器（34px 高，3px 内距）。
@@ -1379,15 +1507,10 @@ pub fn dropzone(
         .into_any_element()
 }
 
-pub fn row_list(palette: &Palette) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(RADIUS_MD))
-        .border_1()
-        .border_color(palette.line)
-        .overflow_hidden()
+pub fn row_list() -> Div {
+    // 弹窗内部已经是一张纸，行列表不再套第二层描边卡；
+    // 行与行之间只用发丝线，保持和设置页一致的平面层级。
+    div().w_full().flex().flex_col().overflow_hidden()
 }
 
 pub fn row_list_row(palette: &Palette, last: bool, fixed: bool) -> Div {
@@ -1612,23 +1735,20 @@ fn modal_shell_impl(
         card.max_h(px(max_height))
     };
     card.rounded(px(RADIUS_LG))
-        // 浮层比纸面更实：它盖在内容上，必须挡住下面的东西。
-        .bg(palette.surface_float)
-        .border_1()
-        .border_color(palette.line)
-        .shadow(popup_shadow())
+        // 对齐 dmrs：材质面 + elev_dialog，不描边；分层交给褪色舞台和遮罩。
+        .bg(palette.popup)
+        .shadow(elev_dialog(palette))
         .overflow_hidden()
         .flex()
         .flex_col()
+        .p(px(20.0))
+        .gap(px(12.0))
         .child(
             div()
                 .relative()
                 .flex()
                 .items_start()
                 .gap(px(12.0))
-                .px(px(20.0))
-                .pt(px(18.0))
-                .pb(px(2.0))
                 .child(
                     div()
                         .flex()
@@ -1665,17 +1785,17 @@ fn modal_shell_impl(
                         .id("modal-close")
                         .role(Role::Button)
                         .aria_label("关闭")
-                        .w(px(30.0))
-                        .h(px(30.0))
+                        .size(px(32.0))
                         .flex_none()
                         .rounded(px(RADIUS_MD))
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .hover(|style| style.bg(palette.bad_soft))
+                        .text_color(palette.muted)
+                        .hover(|style| style.bg(palette.bad).text_color(palette.accent_text))
                         .on_click(on_close)
-                        .child(icon(IconName::X, palette.muted, 16.0)),
+                        .child(Icon::new(IconName::X).size(px(11.0))),
                 ),
         )
         .child(if body_fill {
@@ -1688,8 +1808,6 @@ fn modal_shell_impl(
                 .flex_1()
                 .min_h_0()
                 .overflow_hidden()
-                .px(px(20.0))
-                .py(px(16.0))
                 .children(body)
         } else {
             // 普通表单：整块内容区滚动；子项保持自身高度，避免列表被压缩后裁掉。
@@ -1701,8 +1819,6 @@ fn modal_shell_impl(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .px(px(20.0))
-                .py(px(16.0))
                 .children(
                     body.into_iter()
                         .map(|child| div().w_full().flex_shrink_0().child(child)),
@@ -1713,15 +1829,8 @@ fn modal_shell_impl(
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(px(10.0))
-                .px(px(20.0))
-                .py(px(12.0))
-                .border_t_1()
-                .border_color(palette.line)
-                .bg(palette.panel)
-                // 卡片使用 overflow_hidden 做矩形裁剪，页脚背景会盖住底部
-                // 圆角，因此页脚自身也要按相同半径裁出底部圆角。
-                .rounded_b(px(RADIUS_LG))
+                .gap(px(8.0))
+                .flex_none()
                 .children(footer),
         )
         .into_any_element()

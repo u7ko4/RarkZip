@@ -598,12 +598,6 @@ enum ToastKind {
     Error,
 }
 
-struct Toast {
-    message: String,
-    kind: ToastKind,
-    serial: u64,
-}
-
 pub struct MainView {
     focus_handle: FocusHandle,
     palette: Palette,
@@ -645,8 +639,6 @@ pub struct MainView {
     task_sender: Sender<TaskEvent>,
     task_receiver: Receiver<TaskEvent>,
     next_task_id: u64,
-    toast: Option<Toast>,
-    toast_serial: u64,
     modal: Option<Modal>,
     new_draft: Option<NewArchiveDraft>,
     new_password: Entity<InputState>,
@@ -930,8 +922,6 @@ impl MainView {
             task_sender,
             task_receiver,
             next_task_id: 1,
-            toast: None,
-            toast_serial: 0,
             modal: None,
             new_draft: None,
             new_password,
@@ -1725,31 +1715,14 @@ impl MainView {
         self.password_picker_reveal = true;
     }
 
-    fn show_toast(&mut self, message: impl Into<String>, kind: ToastKind, cx: &mut Context<Self>) {
-        self.toast_serial += 1;
-        let serial = self.toast_serial;
-        self.toast = Some(Toast {
-            message: message.into(),
-            kind,
-            serial,
-        });
-        cx.spawn(async move |weak, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(4200))
-                .await;
-            let _ = weak.update(cx, |view, cx| {
-                if view
-                    .toast
-                    .as_ref()
-                    .is_some_and(|toast| toast.serial == serial)
-                {
-                    view.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        cx.notify();
+    /// 应用内不再显示浮动 toast。保留统一入口，避免各处操作反馈逻辑分叉；
+    /// 需要持续可见的反馈应落在页面状态或任务中心里。
+    fn show_toast(
+        &mut self,
+        _message: impl Into<String>,
+        _kind: ToastKind,
+        _cx: &mut Context<Self>,
+    ) {
     }
 
     fn rebuild_rows(&mut self) {
@@ -2986,10 +2959,7 @@ impl Render for MainView {
             .dropdown
             .map(|kind| self.render_dropdown_overlay(kind, window, cx));
         let modal = self.modal.clone();
-        let toast = self.toast.as_ref().map(|toast| ToastSnapshot {
-            message: toast.message.clone(),
-            kind: toast.kind,
-        });
+        let modal_open = modal.is_some();
         div()
             .id("rarkzip-root")
             .track_focus(&self.focus_handle)
@@ -3029,43 +2999,38 @@ impl Render for MainView {
             .text_color(palette.text)
             .font_family(crate::theme::ui_font_family())
             .relative()
-            .child(self.render_top_bar(window, cx))
-            .when_some(address_bar, |this, address_bar| this.child(address_bar))
-            // 状态栏已移除：选中统计并入文件工具栏右段，窗口底部不再有横条。
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .min_w_0()
-                    .child(content),
+                    // 弹窗打开时标题栏和内容一起退后，让半透明面板只透出材质，
+                    // 而不是透出还能读清的文件名和按钮。
+                    .when(modal_open, |this| this.opacity(0.20))
+                    .child(self.render_top_bar(window, cx))
+                    .when_some(address_bar, |this, address_bar| this.child(address_bar))
+                    // 状态栏已移除：选中统计并入文件工具栏右段，窗口底部不再有横条。
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .child(content),
+                    ),
             )
             .when_some(archive_context, |this, menu| this.child(menu))
             .when(self.menu_open, |this| {
                 this.child(self.render_app_menu(window, cx))
             })
             .when_some(dropdown_overlay, |this, overlay| this.child(overlay))
-            .when_some(toast, |this, toast| {
-                this.child(render_toast(
-                    &toast,
-                    &palette,
-                    cx.listener(|this, _, _, cx| {
-                        this.toast = None;
-                        cx.notify();
-                    }),
-                ))
-            })
             .when_some(modal, |this, modal| {
                 this.child(self.render_modal(modal, window, cx))
             })
             .into_any_element()
     }
-}
-
-struct ToastSnapshot {
-    message: String,
-    kind: ToastKind,
 }
 
 fn start_action_card(
@@ -3201,20 +3166,17 @@ impl MainView {
             FeatureWindow::Crypt => self.render_crypt_page(window, cx),
             FeatureWindow::Signature => self.render_signature_page(window, cx),
         };
-        // 独立窗口同样需要下拉层、模态框、Toast 与拖放处理，
+        // 独立窗口同样需要下拉层、模态框与拖放处理，
         // 否则格式/算法下拉等控件会表现为“点了没反应”。
         let dropdown_overlay = self
             .dropdown
             .map(|kind| self.render_dropdown_overlay(kind, window, cx));
         let modal = self.modal.clone();
+        let modal_open = modal.is_some();
         let hash_menu = (feature == FeatureWindow::Hash)
             .then(|| self.hash_context_menu.clone())
             .flatten()
             .map(|menu| self.render_hash_context_menu(menu, window, cx));
-        let toast = self.toast.as_ref().map(|toast| ToastSnapshot {
-            message: toast.message.clone(),
-            kind: toast.kind,
-        });
         div()
             .id("rarkzip-feature-root")
             .track_focus(&self.focus_handle)
@@ -3232,19 +3194,17 @@ impl MainView {
             .text_color(palette.text)
             .font_family(crate::theme::ui_font_family())
             .relative()
-            .when_some(titlebar, |this, titlebar| this.child(titlebar))
-            .child(div().flex_1().min_h_0().child(content))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .when(modal_open, |this| this.opacity(0.20))
+                    .when_some(titlebar, |this, titlebar| this.child(titlebar))
+                    .child(div().flex_1().min_h_0().child(content)),
+            )
             .when_some(dropdown_overlay, |this, overlay| this.child(overlay))
-            .when_some(toast, |this, toast| {
-                this.child(render_toast(
-                    &toast,
-                    &palette,
-                    cx.listener(|this, _, _, cx| {
-                        this.toast = None;
-                        cx.notify();
-                    }),
-                ))
-            })
             .when_some(modal, |this, modal| {
                 this.child(self.render_modal(modal, window, cx))
             })
@@ -3568,48 +3528,6 @@ impl MainView {
             )
             .into_any_element()
     }
-}
-
-fn render_toast(
-    toast: &ToastSnapshot,
-    palette: &Palette,
-    on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let (fg, bg, icon_name) = match toast.kind {
-        ToastKind::Info => (palette.accent, palette.accent_soft, IconName::Info),
-        ToastKind::Success => (palette.ok, palette.ok_soft, IconName::CircleCheck),
-        ToastKind::Error => (palette.bad, palette.bad_soft, IconName::CircleX),
-    };
-    div()
-        .absolute()
-        .right(px(16.0))
-        .bottom(px(44.0))
-        .w(px(360.0))
-        .rounded(px(11.0))
-        .border_1()
-        .border_color(palette.line)
-        .bg(bg)
-        .shadow_lg()
-        .p(px(10.0))
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .child(icon(icon_name, fg, 16.0))
-        .child(
-            div()
-                .flex_1()
-                .text_size(crate::theme::font_px(12.0))
-                .text_color(palette.text)
-                .child(toast.message.clone()),
-        )
-        .child(
-            Button::new("toast-close")
-                .icon(icon(IconName::X, palette.sub, 12.0))
-                .ghost()
-                .small()
-                .on_click(on_close),
-        )
-        .into_any_element()
 }
 
 // The remaining stage-specific methods are implemented in app/impls.rs.

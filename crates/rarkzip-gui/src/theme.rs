@@ -308,9 +308,14 @@ pub struct Palette {
     pub warn: Hsla,
     pub warn_soft: Hsla,
     pub bad: Hsla,
+    pub bad_hover: Hsla,
     pub bad_soft: Hsla,
     pub bar: Hsla,
     pub overlay: Hsla,
+    /// 对话框/大浮层的材质面：比纸面实，但仍留一点底色透上来。
+    pub popup: Hsla,
+    /// 对话框遮罩：只压 Mica 和褪色后的内容，不把窗口压成灰板。
+    pub veil: Hsla,
     pub white: Hsla,
     pub dark: bool,
 
@@ -318,7 +323,7 @@ pub struct Palette {
     pub frame: Hsla,
     /// Mica 下的纸面（列表、内容卡）底色。比 `frame` 实，保证文字可读。
     pub paper: Hsla,
-    /// 浮层（菜单、弹窗）底色。几乎不透明。
+    /// 菜单/下拉浮层底色。几乎不透明。
     pub surface_float: Hsla,
     /// 浮动内容的左右/底部边距。顶部贴标题栏，不留缝；
     /// Mica 只从两侧和窗口下沿露出来。
@@ -388,10 +393,23 @@ impl Palette {
             warn: color(0x875000),
             warn_soft: alpha(0x875000, 28),
             bad: color(0xC4314B),
+            bad_hover: color(0xAA2740),
             bad_soft: alpha(0xC4314B, 26),
             // 工具栏/状态栏不再有独立底色，与窗口连成整体。
             bar: alpha(0xF3F3F3, 0),
             overlay: alpha(0x141414, 82),
+            // 参考 dmrs：对话框面板留 7% 给材质，遮罩只压 30%，
+            // 内容褪到 20% 后重影基本消失，窗口仍然像一块材质。
+            popup: if mica {
+                alpha(0xFFFFFF, 227)
+            } else {
+                color(0xFFFFFF)
+            },
+            veil: if mica {
+                alpha(0x141414, 77)
+            } else {
+                alpha(0x141414, 82)
+            },
             white: color(0xFFFFFF),
             dark: false,
 
@@ -463,9 +481,21 @@ impl Palette {
             warn: color(0xE6B466),
             warn_soft: alpha(0xE6B466, 36),
             bad: color(0xF07A8C),
+            bad_hover: color(0xE0657A),
             bad_soft: alpha(0xF07A8C, 36),
             bar: alpha(0x101012, 0),
             overlay: alpha(0x000000, 128),
+            // 深色面板略亮一档，避免压暗后比周围更黑；遮罩 38%。
+            popup: if mica {
+                alpha(0x26282C, 217)
+            } else {
+                color(0x222326)
+            },
+            veil: if mica {
+                alpha(0x000000, 97)
+            } else {
+                alpha(0x000000, 128)
+            },
             white: color(0xFFFFFF),
             dark: true,
 
