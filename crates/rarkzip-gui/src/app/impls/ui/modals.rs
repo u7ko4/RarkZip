@@ -1894,7 +1894,13 @@ impl MainView {
                 ),
         );
 
-        let body = vec![rows.into_any_element()];
+        let body = vec![design::setting_card(&palette)
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(rows)
+            .into_any_element()];
         let footer = vec![
             design::dialog_secondary_button(
                 &palette,
@@ -2173,7 +2179,13 @@ impl MainView {
             );
         }
 
-        let body = vec![rows.into_any_element()];
+        let body = vec![design::setting_card(&palette)
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(rows)
+            .into_any_element()];
         let footer = vec![
             design::dialog_secondary_button(
                 &palette,

@@ -170,23 +170,10 @@ impl MainView {
             .min_h_0()
             .size_full()
             .min_w_0()
-            // 设置页整体是一张贴着标题栏的纸：左右和下留 paper_gap，
-            // 上边不留缝，Mica 只从两侧和底部露出来。
-            .child(
-                design::floating_card(&palette)
-                    // 设置页只靠 1px 发丝线分界，不加投影：整页是贴着标题栏的
-                    // 内容纸，不是浮在桌面上的弹层。
-                    .shadow_none()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .child(nav)
-                    // 目录与正文之间一条竖线，通到卡片上下边缘：两端都顶到边，
-                    // 两栏才像被这条线真正分开的一页。
-                    .child(div().w(px(1.0)).flex_none().h_full().bg(palette.line))
-                    .child(content),
-            )
+            // 设置页不再铺整张纸：导航直接落在 Mica 上，正文只让分组白卡浮起来。
+            // 标题栏、导航和卡片之间的留白都能透出材质。
+            .child(nav)
+            .child(content)
             .into_any_element()
     }
 
@@ -1098,6 +1085,7 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(12.0))
+            .p(px(16.0))
             .child(
                 div().flex().flex_wrap().gap(px(6.0)).children(
                     Language::ALL
@@ -1119,6 +1107,7 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(6.0))
+            .p(px(16.0))
             .child(
                 div()
                     .text_size(crate::theme::font_px(12.5))
@@ -2702,19 +2691,17 @@ fn menu_group_head(
     hint: &'static str,
     actions: Vec<AnyElement>,
 ) -> AnyElement {
-    // 分组标题缩进 20，与分组内行的左边缘对齐；标题尺寸和
-    // `section_label` 一致，不再单独用 15px 的"小页面标题"。
+    // 分组标题与 `section_label` 同一档，直接落在 Mica 上、与卡片左缘对齐。
     // 上下留白交给页面容器的 gap，这里不再自带 margin。
     div()
         .flex()
         .items_baseline()
         .gap(px(10.0))
-        .pl(px(20.0))
         .child(
             div()
-                .text_size(crate::theme::font_px(13.0))
+                .text_size(crate::theme::font_px(14.5))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.sub)
+                .text_color(palette.text)
                 .child(title),
         )
         .child(

@@ -874,7 +874,7 @@ pub fn page_head(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(crate::theme::font_px(18.0))
+                        .text_size(crate::theme::font_px(22.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.text)
                         .child(title.into()),
@@ -1543,27 +1543,30 @@ pub fn fixed_tag(palette: &Palette, text: impl Into<SharedString>) -> AnyElement
         .into_any_element()
 }
 
-/// 设置分组容器。
+/// 设置分组容器：Mica 上的近白卡。
 ///
-/// 只负责占满正文宽度，不预设排列方向：分组内既有纵向的行列表，也有
+/// 只负责卡面与边界，不预设排列方向：分组内既有纵向的行列表，也有
 /// 横向的状态卡（图标 + 说明 + 操作），方向交给调用处决定。
-/// 设置页本身是一张净白纸，分组不再叠第二层描边卡。
-pub fn setting_card(_palette: &Palette) -> Div {
-    div().w_full()
+/// 卡面留一点透明度，让底下的 Mica 色温透上来；阴影继续禁用。
+pub fn setting_card(palette: &Palette) -> Div {
+    div()
+        .w_full()
+        .rounded(px(RADIUS_MD))
+        .border_1()
+        .border_color(palette.line)
+        .bg(palette.surface_float)
+        .overflow_hidden()
 }
 
-/// 设置分组标题：13/600 的暗字，比页面标题小两档。
+/// 设置分组标题：14.5/600，直接落在 Mica 上、与卡片左缘对齐。
 ///
-/// 页面标题回答"你在哪"，分组标题回答"这一块讲什么"；两级不能同尺寸，
-/// 否则整页只剩一堆同样重的文字块。左侧缩进 20 与分组内行文字对齐——
-/// 设置分组已经平铺在纸上，标题再贴页边会读成页面级标题。
+/// 页面标题回答"你在哪"，分组标题回答"这一块讲什么"；两级不能同尺寸。
 pub fn section_label(palette: &Palette, title: impl Into<SharedString>) -> AnyElement {
     div()
-        .pl(px(20.0))
         .pt(px(2.0))
-        .text_size(crate::theme::font_px(13.0))
+        .text_size(crate::theme::font_px(14.5))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(palette.sub)
+        .text_color(palette.text)
         .child(title.into())
         .into_any_element()
 }
@@ -1838,9 +1841,8 @@ fn modal_shell_impl(
 
 /// 设置页右栏：可滚动正文。
 ///
-/// **不再自带一张卡**：外层的设置页已经是一整张浮在 Mica 上的纸，这里再套
-/// 一层 `floating_card` 会多出四条 paper_gap，正文被挤成内嵌的小方块。
-/// 现在它只是卡片里的一栏，靠内距和最大宽度控排版。
+/// 正文直接落在 Mica 上，不再自带整页纸；标题和分组标题之间靠留白分层，
+/// 具体分组由调用方用 `setting_card` 铺成白卡。
 pub fn settings_content(
     palette: &Palette,
     title: impl Into<SharedString>,
@@ -1859,9 +1861,6 @@ pub fn settings_content(
         .child(
             div()
                 .w_full()
-                .max_w(px(800.0))
-                // 窗口拉宽时正文列居中，不会一边倒贴在导航边上
-                .mx_auto()
                 .px(px(28.0))
                 .pt(px(22.0))
                 .pb(px(40.0))
@@ -1900,8 +1899,6 @@ pub fn settings_content_with_footer(
                 .child(
                     div()
                         .w_full()
-                        .max_w(px(800.0))
-                        .mx_auto()
                         .px(px(28.0))
                         .pt(px(22.0))
                         .pb(px(18.0))
@@ -1918,15 +1915,7 @@ pub fn settings_content_with_footer(
                 .w_full()
                 .border_t_1()
                 .border_color(palette.line)
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(800.0))
-                        .mx_auto()
-                        .px(px(28.0))
-                        .py(px(12.0))
-                        .child(footer),
-                ),
+                .child(div().w_full().px(px(28.0)).py(px(12.0)).child(footer)),
         )
         .into_any_element()
 }
