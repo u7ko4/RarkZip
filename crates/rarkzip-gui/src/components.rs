@@ -6,11 +6,31 @@ use crate::theme::Palette;
 pub use gpui_kit::assets::IconName;
 
 /// 所有按钮、下拉框与输入框共用的控件高度。
-pub const CONTROL_HEIGHT: f32 = 36.0;
+///
+/// 32px 是 Windows 11 / WinUI 的控件高度：输入框与标准按钮同高，窗口控件更紧凑。
+/// 原来是 36px，偏松。
+pub const CONTROL_HEIGHT: f32 = 32.0;
 /// 工具栏图标按钮的点击区域。
-pub const ICON_BUTTON_SIZE: f32 = 36.0;
+pub const ICON_BUTTON_SIZE: f32 = 32.0;
 /// 工具栏图标按钮的高度。
-pub const ICON_BUTTON_HEIGHT: f32 = 36.0;
+pub const ICON_BUTTON_HEIGHT: f32 = 32.0;
+/// 窗口控制按钮（最小化/最大化/关闭）的边长。
+///
+/// 固定 32 的正方形，**不跟随标题栏高度**：48 高的标题栏里塞 48 的按钮会让
+/// 三枚按钮连成一条通栏色带，和旁边的裸图标撞在一起。对齐 dmrs 的取值。
+pub const WIN_CONTROL_SIZE: f32 = 32.0;
+/// 窗口控制按钮之间的间距。圆角 8 挨着放会连成一排胶囊，留 2 才看得出是三枚。
+pub const WIN_CONTROL_GAP: f32 = 2.0;
+/// 工具栏图标的图形尺寸。
+///
+/// 固定 16px：32 的按钮里放 16 的图标，四周各留 8，视觉重量才和文字行相当。
+pub const TOOLBAR_ICON_SIZE: f32 = 16.0;
+/// 标题栏高度。与 `theme::TITLEBAR_HEIGHT` 同一数值，供布局侧引用。
+pub const TITLEBAR_HEIGHT: f32 = crate::theme::TITLEBAR_HEIGHT;
+/// 列头高度。
+pub const HEADER_HEIGHT: f32 = 30.0;
+/// 列表行高度（标准密度）。
+pub const ROW_HEIGHT: f32 = 32.0;
 
 /// 通过 `Styled` 设置高度；`Input` 自带的 `h` 只对多行输入生效，
 /// 单行输入若直接调用会被忽略，因此统一走这个辅助函数。

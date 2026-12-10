@@ -11,7 +11,6 @@ pub(crate) enum DropdownKind {
     SettingsLevel,
     SettingsFormat,
     SettingsTheme,
-    SettingsSkin,
     NewFormat,
     NewZipAlgorithm,
     NewVolumeSize,
@@ -191,12 +190,6 @@ impl MainView {
                     })
                     .collect()
             }
-            DropdownKind::SettingsSkin => Skin::ALL
-                .iter()
-                .map(|skin| {
-                    DropdownOption::new(skin.label(self.language).to_string(), *skin == self.skin)
-                })
-                .collect(),
             DropdownKind::NewFormat => {
                 let (current_format, current_sfx) = self
                     .new_draft
@@ -347,11 +340,6 @@ impl MainView {
                     self.set_theme_mode(mode, window, cx);
                 }
             }
-            DropdownKind::SettingsSkin => {
-                if let Some(skin) = Skin::ALL.get(index).copied() {
-                    self.set_skin(skin, window, cx);
-                }
-            }
             DropdownKind::NewFormat => {
                 if let Some((_, choice)) = NEW_FORMAT_CHOICES.get(index) {
                     let name = self.new_name.read(cx).value().to_string();
@@ -492,7 +480,7 @@ impl MainView {
             .overflow_y_scroll()
             .p(px(4.0))
             .rounded(px(crate::theme::RADIUS_OVERLAY))
-            .bg(palette.bg)
+            .bg(palette.surface_float)
             .border_1()
             .border_color(palette.line)
             .shadow_lg()
@@ -593,7 +581,6 @@ impl DropdownKind {
             Self::SettingsLevel => "level",
             Self::SettingsFormat => "format",
             Self::SettingsTheme => "theme",
-            Self::SettingsSkin => "skin",
             Self::NewFormat => "new-format",
             Self::NewZipAlgorithm => "new-zip-algorithm",
             Self::NewVolumeSize => "new-volume-size",

@@ -3,10 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crossbeam_channel::{unbounded, Receiver, Sender};
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::Disableable;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -812,140 +809,103 @@ impl MainView {
             return div().into_any_element();
         };
         let tab = state.tab;
-        let tabs = div()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(self.crypt_tab_button(
-                "crypt-tab-files",
-                IconName::FileLock,
-                tr(language, "文件"),
-                tab == CryptTab::Files,
-                cx,
-            ))
-            .child(self.crypt_tab_button(
-                "crypt-tab-text",
-                IconName::Type,
-                tr(language, "文本"),
-                tab == CryptTab::Text,
-                cx,
-            ))
-            .child(self.crypt_tab_button(
-                "crypt-tab-stego",
-                IconName::Image,
-                tr(language, "隐写"),
-                tab == CryptTab::Stego,
-                cx,
-            ));
-        let header = div()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .pt(px(16.0))
-            .px(px(18.0))
-            .pb(px(14.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(tabs)
-                    .child(
-                        div()
-                            .text_size(theme::caption())
-                            .text_color(palette.muted)
-                            .child(tr(language, "本地加密，不联网")),
-                    ),
-            )
-            .child(self.render_crypt_credentials(&palette, language, cx));
-        let body = match tab {
+        let credentials = self.render_crypt_credentials(&palette, language, cx);
+        let (body, footer) = match tab {
             CryptTab::Files => self.render_crypt_files(&palette, language, cx),
             CryptTab::Text => self.render_crypt_text(&palette, language, cx),
             CryptTab::Stego => self.render_crypt_stego(&palette, language, cx),
         };
+
+        let mut sections = Vec::new();
+        // 关闭自绘标题栏时页签没有地方去，退回页内顶部；
+        // 默认走标题栏，页面本身直接从加密设置开始。
+        if !self.custom_titlebar {
+            sections.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(self.crypt_tabs_bar(cx))
+                    .into_any_element(),
+            );
+        }
+        sections.push(credentials);
+        sections.extend(body);
+
         div()
             .id("crypt-root")
             .debug_selector(|| "crypt-root".to_string())
             .flex()
             .flex_col()
             .size_full()
-            .bg(palette.bg)
             .text_color(palette.text)
             .font_family(theme::ui_font_family())
-            .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(div().px(px(18.0)).pb(px(18.0)).child(body)),
-            )
+            .child(design::tool_shell(&palette, sections, Some(footer)))
             .into_any_element()
     }
 
-    fn crypt_tab_button(
+    /// 页签条：默认嵌在自绘标题栏里，关闭自绘标题栏时回退到页内。
+    pub(crate) fn crypt_tabs_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = self.palette;
+        let tab = self
+            .crypt_state
+            .as_ref()
+            .map(|state| state.tab)
+            .unwrap_or(CryptTab::Files);
+        design::segmented_bar(
+            &palette,
+            vec![
+                self.crypt_tab_item(
+                    "crypt-tab-files",
+                    IconName::FileLock,
+                    "文件",
+                    tab == CryptTab::Files,
+                    CryptTab::Files,
+                    cx,
+                ),
+                self.crypt_tab_item(
+                    "crypt-tab-text",
+                    IconName::Type,
+                    "文本",
+                    tab == CryptTab::Text,
+                    CryptTab::Text,
+                    cx,
+                ),
+                self.crypt_tab_item(
+                    "crypt-tab-stego",
+                    IconName::Image,
+                    "隐写",
+                    tab == CryptTab::Stego,
+                    CryptTab::Stego,
+                    cx,
+                ),
+            ],
+        )
+    }
+
+    fn crypt_tab_item(
         &self,
         id: &'static str,
         icon_name: IconName,
         label: &'static str,
         selected: bool,
+        tab: CryptTab,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.palette;
-        let tab = match id {
-            "crypt-tab-text" => CryptTab::Text,
-            "crypt-tab-stego" => CryptTab::Stego,
-            _ => CryptTab::Files,
-        };
-        div()
-            .id(id)
-            .debug_selector(move || id.to_string())
-            .role(Role::Button)
-            .aria_label(label)
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .h(px(38.0))
-            .px(px(16.0))
-            .rounded(px(99.0))
-            .cursor_pointer()
-            .bg(if selected {
-                palette.accent_soft
-            } else {
-                palette.panel
-            })
-            .text_color(if selected {
-                palette.accent
-            } else {
-                palette.sub
-            })
-            .hover(|style| style.bg(palette.accent_softer))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(state) = &mut this.crypt_state {
-                    state.tab = tab;
-                }
-                cx.notify();
-            }))
-            .child(icon(
-                icon_name,
-                if selected {
-                    palette.accent
-                } else {
-                    palette.sub
-                },
-                16.0,
-            ))
-            .child(
-                div()
-                    .text_size(theme::body())
-                    .font_weight(if selected {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .child(label),
-            )
-            .into_any_element()
+        design::segment_item(
+            &self.palette,
+            id,
+            tr(self.language, label),
+            Some(icon_name),
+            selected,
+        )
+        .debug_selector(move || id.to_string())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(state) = &mut this.crypt_state {
+                state.tab = tab;
+            }
+            cx.notify();
+        }))
+        .into_any_element()
     }
 
     fn render_crypt_credentials(
@@ -959,89 +919,87 @@ impl MainView {
         };
         let show_password = state.show_password;
         let algorithm = state.algorithm;
-        design::card(palette)
-            .p(px(16.0))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(px(14.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .w(px(260.0))
-                            .child(design::field_label(palette, tr(language, "密码")))
-                            .child(
-                                components::control_height(Input::new(&state.password))
-                                    .text_size(theme::body())
-                                    .w_full(),
-                            ),
+
+        let eye = design::icon_action(
+            palette,
+            "crypt-toggle-password",
+            if show_password {
+                IconName::EyeOff
+            } else {
+                IconName::Eye
+            },
+            palette.sub,
+            false,
+            tr(language, "显示密码"),
+            cx.listener(|this, _, window, cx| {
+                let (show, password, confirm) = {
+                    let Some(state) = &mut this.crypt_state else {
+                        return;
+                    };
+                    state.show_password = !state.show_password;
+                    (
+                        state.show_password,
+                        state.password.clone(),
+                        state.confirm.clone(),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .w(px(260.0))
-                            .child(design::field_label(palette, tr(language, "确认密码")))
-                            .child(
-                                components::control_height(Input::new(&state.confirm))
-                                    .text_size(theme::body())
-                                    .w_full(),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(components::CONTROL_HEIGHT))
-                            .child(design::icon_action(
-                                palette,
-                                "crypt-toggle-password",
-                                if show_password {
-                                    IconName::EyeOff
-                                } else {
-                                    IconName::Eye
-                                },
-                                palette.sub,
-                                false,
-                                tr(language, "显示密码"),
-                                cx.listener(|this, _, window, cx| {
-                                    let (show, password, confirm) = {
-                                        let Some(state) = &mut this.crypt_state else {
-                                            return;
-                                        };
-                                        state.show_password = !state.show_password;
-                                        (
-                                            state.show_password,
-                                            state.password.clone(),
-                                            state.confirm.clone(),
-                                        )
-                                    };
-                                    password.update(cx, |input, cx| {
-                                        input.set_masked(!show, window, cx);
-                                    });
-                                    confirm.update(cx, |input, cx| {
-                                        input.set_masked(!show, window, cx);
-                                    });
-                                    cx.notify();
-                                }),
-                            )),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .w(px(220.0))
-                            .child(design::field_label(palette, tr(language, "算法")))
-                            .child(self.crypt_algorithm_trigger(algorithm, palette, language, cx)),
-                    ),
-            )
-            .into_any_element()
+                };
+                password.update(cx, |input, cx| {
+                    input.set_masked(!show, window, cx);
+                });
+                confirm.update(cx, |input, cx| {
+                    input.set_masked(!show, window, cx);
+                });
+                cx.notify();
+            }),
+        );
+
+        let field = |label: &'static str, control: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .flex_1()
+                .min_w(px(200.0))
+                .child(design::field_label(palette, tr(language, label)))
+                .child(control)
+        };
+
+        let form = div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap(px(16.0))
+            .child(field(
+                "密码",
+                components::control_height(Input::new(&state.password))
+                    .text_size(theme::body())
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(field(
+                "确认密码",
+                components::control_height(Input::new(&state.confirm))
+                    .text_size(theme::body())
+                    .w_full()
+                    .suffix(eye)
+                    .into_any_element(),
+            ))
+            .child(field(
+                "算法",
+                self.crypt_algorithm_trigger(algorithm, palette, language, cx),
+            ));
+
+        design::section(
+            palette,
+            tr(language, "加密设置"),
+            tr(language, "密码与算法只用于本次任务，数据不会离开本机"),
+            None,
+            design::card(palette)
+                .w_full()
+                .p(px(20.0))
+                .child(form)
+                .into_any_element(),
+        )
     }
 
     fn crypt_algorithm_trigger(
@@ -1091,338 +1049,364 @@ impl MainView {
         palette: &Palette,
         language: Language,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (Vec<AnyElement>, AnyElement) {
         let Some(state) = self.crypt_state.as_ref() else {
-            return div().into_any_element();
+            return (Vec::new(), div().into_any_element());
         };
-        let mut list = div().flex().flex_col().gap(px(8.0));
-        if state.files.is_empty() {
-            list = list.child(
-                div()
-                    .py(px(14.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(theme::caption())
-                    .text_color(palette.muted)
-                    .child(tr(language, "还没有待处理的文件")),
-            );
-        }
-        for (index, item) in state.files.iter().enumerate() {
-            let (mode_label, mode_tone) = match item.mode {
-                CryptFileMode::Encrypt => (tr(language, "加密"), design::TagTone::Accent),
-                CryptFileMode::Decrypt => (tr(language, "解密"), design::TagTone::Ok),
-            };
-            let (status_label, status_tone) = match &item.status {
-                CryptFileStatus::Pending => (tr(language, "等待"), design::TagTone::Neutral),
-                CryptFileStatus::Done(_) => (tr(language, "完成"), design::TagTone::Ok),
-                CryptFileStatus::Error(_) => (tr(language, "失败"), design::TagTone::Danger),
-            };
-            let icon_name = if item.is_dir {
-                IconName::Folder
-            } else {
-                IconName::FileText
-            };
-            let name = item
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| item.path.display().to_string());
-            let detail = match &item.status {
-                CryptFileStatus::Done(path) => path.display().to_string(),
-                CryptFileStatus::Error(error) => error.clone(),
-                CryptFileStatus::Pending => item.path.display().to_string(),
-            };
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .px(px(12.0))
-                    .py(px(10.0))
-                    .rounded(px(10.0))
-                    .border_1()
-                    .border_color(palette.line)
-                    .bg(palette.panel)
-                    .child(icon(icon_name, palette.sub, 18.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(theme::body())
-                                    .text_color(palette.text)
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(theme::caption())
-                                    .text_color(palette.muted)
-                                    .child(detail),
-                            ),
-                    )
-                    .child(design::pill(palette, mode_label, mode_tone))
-                    .child(design::pill(palette, status_label, status_tone))
-                    .child(design::icon_action(
-                        palette,
-                        format!("crypt-remove-{index}"),
-                        IconName::X,
-                        palette.muted,
-                        false,
-                        tr(language, "移除"),
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some(state) = &mut this.crypt_state {
-                                if index < state.files.len() {
-                                    state.files.remove(index);
+        let running = state.job.is_some();
+        let file_compression = state.file_compression;
+        let output_dir = state.output_dir.clone();
+        let progress_total = state.progress_total;
+        let progress_done = state.progress_done;
+        let status = state.status.clone();
+        let error = state.error.clone();
+        let files_empty = state.files.is_empty();
+        let output_label = output_dir
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| tr(language, "与源文件相同").to_string());
+
+        let add_file = || {
+            design::action_button(
+                palette,
+                "crypt-pick-files",
+                tr(language, "选择文件"),
+                Some(IconName::Plus),
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(|this, _, window, cx| this.crypt_add_files(window, cx)),
+            )
+        };
+        let add_folder = || {
+            design::action_button(
+                palette,
+                "crypt-pick-folder",
+                tr(language, "选择文件夹"),
+                Some(IconName::Folder),
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(|this, _, window, cx| this.crypt_add_folder(window, cx)),
+            )
+        };
+
+        let mut sections = Vec::new();
+        if files_empty {
+            sections.push(design::section(
+                palette,
+                tr(language, "待处理文件"),
+                tr(language, "普通文件将加密为 .enc；兼容的 .enc 文件将解密"),
+                None,
+                design::dropzone(
+                    palette,
+                    IconName::FileLock,
+                    30.0,
+                    tr(language, "拖放文件或文件夹到这里"),
+                    tr(language, "也可以使用下方按钮选择"),
+                    vec![add_file(), add_folder()],
+                    170.0,
+                ),
+            ));
+        } else {
+            let trailing = div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(design::action_button(
+                    palette,
+                    "crypt-clear-files",
+                    tr(language, "清空"),
+                    None,
+                    design::ActionTone::Quiet,
+                    running,
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(state) = &mut this.crypt_state {
+                            state.files.clear();
+                            state.error = None;
+                            state.status = tr(this.language, "就绪").to_string();
+                        }
+                        cx.notify();
+                    }),
+                ))
+                .child(add_file())
+                .child(add_folder());
+
+            let mut rows = design::card(palette)
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden();
+            for (index, item) in state.files.iter().enumerate() {
+                if index > 0 {
+                    rows = rows.child(design::row_separator(palette));
+                }
+                let (mode_label, mode_tone) = match item.mode {
+                    CryptFileMode::Encrypt => (tr(language, "加密"), design::TagTone::Accent),
+                    CryptFileMode::Decrypt => (tr(language, "解密"), design::TagTone::Ok),
+                };
+                let (status_label, status_tone) = match &item.status {
+                    CryptFileStatus::Pending => (tr(language, "等待"), design::TagTone::Neutral),
+                    CryptFileStatus::Done(_) => (tr(language, "完成"), design::TagTone::Ok),
+                    CryptFileStatus::Error(_) => (tr(language, "失败"), design::TagTone::Danger),
+                };
+                let icon_name = if item.is_dir {
+                    IconName::Folder
+                } else {
+                    IconName::FileText
+                };
+                let name = item
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| item.path.display().to_string());
+                let detail = match &item.status {
+                    CryptFileStatus::Done(path) => path.display().to_string(),
+                    CryptFileStatus::Error(error) => error.clone(),
+                    CryptFileStatus::Pending => item.path.display().to_string(),
+                };
+                rows = rows.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(11.0))
+                        .px(px(20.0))
+                        .py(px(10.0))
+                        .min_h(px(52.0))
+                        .hover(|style| style.bg(palette.hover))
+                        .child(icon(icon_name, palette.sub, 18.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(theme::body())
+                                        .text_color(palette.text)
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(theme::caption())
+                                        .text_color(
+                                            if matches!(item.status, CryptFileStatus::Error(_)) {
+                                                palette.bad
+                                            } else {
+                                                palette.muted
+                                            },
+                                        )
+                                        .child(detail),
+                                ),
+                        )
+                        .child(design::tag(palette, mode_label, mode_tone))
+                        .child(design::tag(palette, status_label, status_tone))
+                        .child(design::icon_action(
+                            palette,
+                            format!("crypt-remove-{index}"),
+                            IconName::X,
+                            palette.muted,
+                            running,
+                            tr(language, "移除"),
+                            cx.listener(move |this, _, _, cx| {
+                                if let Some(state) = &mut this.crypt_state {
+                                    if index < state.files.len() {
+                                        state.files.remove(index);
+                                    }
                                 }
-                            }
-                            cx.notify();
-                        }),
-                    )),
-            );
+                                cx.notify();
+                            }),
+                        )),
+                );
+            }
+            sections.push(design::section(
+                palette,
+                format!("{} ({})", tr(language, "待处理文件"), state.files.len()),
+                tr(language, "普通文件加密为 .enc，兼容的 .enc 文件解密"),
+                Some(trailing.into_any_element()),
+                rows.into_any_element(),
+            ));
         }
-        let mut compression_row = div().flex().items_center().gap(px(8.0));
+
+        let mut mode_segments = Vec::new();
         for (value, label) in [
             (FileCompression::Auto, tr(language, "自动")),
             (FileCompression::Always, tr(language, "始终")),
             (FileCompression::Never, tr(language, "不压缩")),
         ] {
-            let selected = state.file_compression == value;
-            compression_row = compression_row.child(
-                Button::new(format!("crypt-compress-{value:?}"))
-                    .label(label)
-                    .when(selected, |button| button.primary())
-                    .when(!selected, |button| button.outline())
-                    .h(px(30.0))
-                    .px(px(12.0))
-                    .text_size(theme::caption())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(state) = &mut this.crypt_state {
-                            state.file_compression = value;
-                        }
-                        this.settings.crypt.file_compression = match value {
-                            FileCompression::Auto => 0,
-                            FileCompression::Always => 1,
-                            FileCompression::Never => 2,
-                        };
-                        this.save_settings();
-                        cx.notify();
-                    })),
+            mode_segments.push(
+                design::segment_item(
+                    palette,
+                    format!("crypt-compress-{value:?}"),
+                    label,
+                    None,
+                    file_compression == value,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(state) = &mut this.crypt_state {
+                        state.file_compression = value;
+                    }
+                    this.settings.crypt.file_compression = match value {
+                        FileCompression::Auto => 0,
+                        FileCompression::Always => 1,
+                        FileCompression::Never => 2,
+                    };
+                    this.save_settings();
+                    cx.notify();
+                }))
+                .into_any_element(),
             );
         }
-        let running = state.job.is_some();
-        let output_label = state
-            .output_dir
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|| tr(language, "与源文件相同").to_string());
-        let percent = if state.progress_total == 0 {
-            0.0
-        } else {
-            (state.progress_done as f32 / state.progress_total as f32 * 100.0).clamp(0.0, 100.0)
-        };
-        let status = state.status.clone();
-        let error = state.error.clone();
-        let body = div()
+
+        let output_control = div()
             .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(design::dropzone(
-                palette,
-                IconName::FileLock,
-                34.0,
-                tr(language, "拖放文件或文件夹到这里"),
-                tr(language, "普通文件将加密为 .enc；兼容的 .enc 文件将解密"),
-                vec![
-                    Button::new("crypt-pick-files")
-                        .label(tr(language, "选择文件"))
-                        .icon(icon(IconName::Plus, palette.accent, 15.0))
-                        .outline()
-                        .h(px(32.0))
-                        .px(px(12.0))
-                        .text_size(theme::caption())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.crypt_add_files(window, cx);
-                        }))
-                        .into_any_element(),
-                    Button::new("crypt-pick-folder")
-                        .label(tr(language, "选择文件夹"))
-                        .icon(icon(IconName::Folder, palette.accent, 15.0))
-                        .outline()
-                        .h(px(32.0))
-                        .px(px(12.0))
-                        .text_size(theme::caption())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.crypt_add_folder(window, cx);
-                        }))
-                        .into_any_element(),
-                ],
-                140.0,
-            ))
-            .child(
-                design::card(palette)
-                    .p(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(theme::body())
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!(
-                                        "{} ({})",
-                                        tr(language, "待处理文件"),
-                                        state.files.len()
-                                    )),
-                            )
-                            .child(
-                                Button::new("crypt-clear-files")
-                                    .label(tr(language, "清空"))
-                                    .ghost()
-                                    .h(px(28.0))
-                                    .px(px(10.0))
-                                    .text_size(theme::caption())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(state) = &mut this.crypt_state {
-                                            state.files.clear();
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(list),
-            )
-            .child(
-                design::card(palette)
-                    .p(px(16.0))
-                    .child(design::field_label(palette, tr(language, "压缩模式")))
-                    .child(compression_row)
-                    .child(
-                        div()
-                            .mt(px(14.0))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .child(
-                                        div()
-                                            .text_size(theme::body())
-                                            .child(tr(language, "输出目录")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.muted)
-                                            .child(output_label),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .when(state.output_dir.is_some(), |row| {
-                                        row.child(
-                                            Button::new("crypt-output-reset")
-                                                .label(tr(language, "恢复默认"))
-                                                .ghost()
-                                                .h(px(30.0))
-                                                .px(px(10.0))
-                                                .text_size(theme::caption())
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    if let Some(state) = &mut this.crypt_state {
-                                                        state.output_dir = None;
-                                                    }
-                                                    this.settings.crypt.output_dir = None;
-                                                    this.save_settings();
-                                                    cx.notify();
-                                                })),
-                                        )
-                                    })
-                                    .child(
-                                        Button::new("crypt-output-dir")
-                                            .label(tr(language, "选择目录…"))
-                                            .outline()
-                                            .h(px(30.0))
-                                            .px(px(12.0))
-                                            .text_size(theme::caption())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.crypt_pick_output_dir(window, cx);
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
+            .items_center()
+            .gap(px(8.0))
+            .min_w_0()
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .debug_selector(|| "crypt-start-files".to_string())
-                            .child(
-                                Button::new("crypt-start-files")
-                                    .label(tr(language, "开始处理"))
-                                    .disabled(running)
-                                    .icon(icon(IconName::Play, palette.accent_text, 15.0))
-                                    .primary()
-                                    .h(px(components::CONTROL_HEIGHT))
-                                    .px(px(20.0))
-                                    .text_size(theme::body())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.start_crypt_files(cx);
-                                    })),
-                            ),
-                    )
-                    .when(running, |row| {
-                        row.child(
-                            Button::new("crypt-stop-files")
-                                .label(tr(language, "停止"))
-                                .danger()
-                                .h(px(components::CONTROL_HEIGHT))
-                                .px(px(16.0))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(state) = &this.crypt_state {
-                                        state.cancel.store(true, Ordering::Relaxed);
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(div().flex_1().min_w_0().child(components::progress_bar(
-                        percent,
-                        palette,
-                        palette.accent,
-                    )))
-                    .child(
-                        div()
-                            .text_size(theme::caption())
-                            .text_color(palette.sub)
-                            .child(status),
-                    ),
-            );
-        if let Some(error) = error {
-            body.child(crate::design::info_note(palette, error))
-        } else {
-            body
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(theme::caption())
+                    .text_color(palette.sub)
+                    .child(output_label),
+            )
+            .when(output_dir.is_some(), |row| {
+                row.child(design::action_button(
+                    palette,
+                    "crypt-output-reset",
+                    tr(language, "恢复默认"),
+                    None,
+                    design::ActionTone::Quiet,
+                    running,
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(state) = &mut this.crypt_state {
+                            state.output_dir = None;
+                        }
+                        this.settings.crypt.output_dir = None;
+                        this.save_settings();
+                        cx.notify();
+                    }),
+                ))
+            })
+            .child(design::action_button(
+                palette,
+                "crypt-output-dir",
+                tr(language, "选择目录…"),
+                None,
+                design::ActionTone::Secondary,
+                running,
+                cx.listener(|this, _, window, cx| {
+                    this.crypt_pick_output_dir(window, cx);
+                }),
+            ));
+
+        sections.push(design::section(
+            palette,
+            tr(language, "输出设置"),
+            tr(language, "加密文件的压缩方式与保存位置"),
+            None,
+            design::card(palette)
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(design::setting_row(
+                    palette,
+                    false,
+                    tr(language, "压缩模式"),
+                    tr(language, "自动按文件类型决定；始终压缩会明显变慢"),
+                    design::segmented_bar(palette, mode_segments),
+                ))
+                .child(design::field_row(
+                    palette,
+                    true,
+                    tr(language, "输出目录"),
+                    output_control.into_any_element(),
+                ))
+                .into_any_element(),
+        ));
+
+        if let Some(error) = &error {
+            sections.push(design::info_note(palette, error.clone()));
         }
-        .into_any_element()
+
+        let percent = if progress_total == 0 {
+            0.0
+        } else {
+            (progress_done as f32 / progress_total as f32 * 100.0).clamp(0.0, 100.0)
+        };
+        let leading = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(theme::caption())
+                    .text_color(if error.is_some() {
+                        palette.bad
+                    } else if running {
+                        palette.accent
+                    } else {
+                        palette.sub
+                    })
+                    .child(status),
+            )
+            .when(progress_total > 0, |this| {
+                this.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(80.0))
+                        .max_w(px(260.0))
+                        .child(components::progress_bar(percent, palette, palette.accent)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(theme::caption())
+                        .text_color(palette.muted)
+                        .child(format!("{percent:.0}%")),
+                )
+            });
+
+        let start = div()
+            .debug_selector(|| "crypt-start-files".to_string())
+            .child(design::action_button(
+                palette,
+                "crypt-start-files",
+                tr(language, "开始处理"),
+                Some(IconName::Play),
+                design::ActionTone::Primary,
+                running || files_empty,
+                cx.listener(|this, _, _, cx| this.start_crypt_files(cx)),
+            ));
+        let mut actions = Vec::new();
+        if running {
+            actions.push(design::action_button(
+                palette,
+                "crypt-stop-files",
+                tr(language, "停止"),
+                Some(IconName::Ban),
+                design::ActionTone::Danger,
+                false,
+                cx.listener(|this, _, _, cx| {
+                    if let Some(state) = &this.crypt_state {
+                        state.cancel.store(true, Ordering::Relaxed);
+                    }
+                    cx.notify();
+                }),
+            ));
+        }
+        actions.push(start.into_any_element());
+
+        (
+            sections,
+            design::footer_row(leading.into_any_element(), actions),
+        )
     }
 
     fn render_crypt_text(
@@ -1430,9 +1414,9 @@ impl MainView {
         palette: &Palette,
         language: Language,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (Vec<AnyElement>, AnyElement) {
         let Some(state) = self.crypt_state.as_ref() else {
-            return div().into_any_element();
+            return (Vec::new(), div().into_any_element());
         };
         let running = state.job.is_some();
         let encoding = state.encoding;
@@ -1440,104 +1424,89 @@ impl MainView {
         let error = state.error.clone();
         let compression = state.text_compress;
         let add_space = state.add_space;
-        let options = design::card(palette)
-            .p(px(16.0))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(px(18.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .w(px(220.0))
-                            .child(design::field_label(palette, tr(language, "输出编码")))
-                            .child(self.crypt_encoding_trigger(encoding, palette, language, cx)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(components::CONTROL_HEIGHT))
-                            .gap(px(8.0))
-                            .child(design::check_box(
-                                palette,
-                                "crypt-lzma",
-                                compression,
-                                false,
-                                "LZMA",
-                                cx.listener(|this, _, _, cx| {
-                                    let next = this
-                                        .crypt_state
-                                        .as_ref()
-                                        .map(|state| !state.text_compress)
-                                        .unwrap_or(false);
-                                    if let Some(state) = &mut this.crypt_state {
-                                        state.text_compress = next;
-                                    }
-                                    this.settings.crypt.text_compression = next;
-                                    this.save_settings();
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_size(theme::body())
-                                    .child(tr(language, "LZMA 压缩")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(components::CONTROL_HEIGHT))
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .text_size(theme::body())
-                                    .child(tr(language, "每 N 个字符加空格")),
-                            )
-                            .child(design::stepper(
-                                palette,
-                                "crypt-space",
-                                if add_space == 0 {
-                                    tr(language, "关闭").to_string()
-                                } else {
-                                    add_space.to_string()
-                                },
-                                cx.listener(|this, _, _, cx| {
-                                    if let Some(state) = &mut this.crypt_state {
-                                        state.add_space = state.add_space.saturating_sub(1).min(10);
-                                        this.settings.crypt.add_space_every = state.add_space;
-                                    }
-                                    this.save_settings();
-                                    cx.notify();
-                                }),
-                                cx.listener(|this, _, _, cx| {
-                                    if let Some(state) = &mut this.crypt_state {
-                                        state.add_space = (state.add_space + 1).min(10);
-                                        this.settings.crypt.add_space_every = state.add_space;
-                                    }
-                                    this.save_settings();
-                                    cx.notify();
-                                }),
-                            )),
-                    ),
-            )
-            .child(
-                div()
-                    .mt(px(12.0))
-                    .text_size(theme::caption())
-                    .text_color(palette.muted)
-                    .child(tr(language, "解密时自动识别编码、压缩与算法")),
-            );
         let plaintext_count = state.plaintext.read(cx).value().chars().count();
         let ciphertext_count = state.ciphertext.read(cx).value().chars().count();
+
+        let option_field = |label: &'static str, control: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .flex_none()
+                .child(design::field_label(palette, tr(language, label)))
+                .child(control)
+        };
+        let options = design::card(palette)
+            .w_full()
+            .px(px(20.0))
+            .py(px(16.0))
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap(px(24.0))
+            .child(option_field(
+                "输出编码",
+                div()
+                    .w(px(200.0))
+                    .child(self.crypt_encoding_trigger(encoding, palette, language, cx))
+                    .into_any_element(),
+            ))
+            .child(option_field(
+                "压缩",
+                design::check_chip(
+                    palette,
+                    "crypt-lzma",
+                    "LZMA",
+                    compression,
+                    running,
+                    cx.listener(|this, _, _, cx| {
+                        let next = this
+                            .crypt_state
+                            .as_ref()
+                            .map(|state| !state.text_compress)
+                            .unwrap_or(false);
+                        if let Some(state) = &mut this.crypt_state {
+                            state.text_compress = next;
+                        }
+                        this.settings.crypt.text_compression = next;
+                        this.save_settings();
+                        cx.notify();
+                    }),
+                ),
+            ))
+            .child(option_field(
+                "每 N 个字符加空格",
+                design::stepper(
+                    palette,
+                    "crypt-space",
+                    if add_space == 0 {
+                        tr(language, "关闭").to_string()
+                    } else {
+                        add_space.to_string()
+                    },
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(state) = &mut this.crypt_state {
+                            state.add_space = state.add_space.saturating_sub(1).min(10);
+                            this.settings.crypt.add_space_every = state.add_space;
+                        }
+                        this.save_settings();
+                        cx.notify();
+                    }),
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(state) = &mut this.crypt_state {
+                            state.add_space = (state.add_space + 1).min(10);
+                            this.settings.crypt.add_space_every = state.add_space;
+                        }
+                        this.save_settings();
+                        cx.notify();
+                    }),
+                ),
+            ));
+
         let panes = div()
             .flex()
             .gap(px(14.0))
+            .w_full()
             .child(self.crypt_text_pane(
                 "crypt-plaintext",
                 tr(language, "明文"),
@@ -1560,89 +1529,93 @@ impl MainView {
                 true,
                 cx,
             ));
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(options)
-            .child(panes)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .debug_selector(|| "crypt-encrypt-text".to_string())
-                            .child(
-                                Button::new("crypt-encrypt-text")
-                                    .label(tr(language, "加密"))
-                                    .disabled(running)
-                                    .icon(icon(IconName::Lock, palette.accent_text, 15.0))
-                                    .primary()
-                                    .h(px(components::CONTROL_HEIGHT))
-                                    .px(px(20.0))
-                                    .text_size(theme::body())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.start_crypt_text(true, cx);
-                                    })),
-                            ),
-                    )
-                    .child(
-                        Button::new("crypt-decrypt-text")
-                            .label(tr(language, "解密"))
-                            .disabled(running)
-                            .icon(icon(IconName::LockKeyholeOpen, palette.accent, 15.0))
-                            .outline()
-                            .h(px(components::CONTROL_HEIGHT))
-                            .px(px(20.0))
-                            .text_size(theme::body())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_crypt_text(false, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("crypt-clear-text")
-                            .label(tr(language, "清空"))
-                            .ghost()
-                            .h(px(components::CONTROL_HEIGHT))
-                            .px(px(16.0))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if let Some(state) = &mut this.crypt_state {
-                                    let plain = state.plaintext.clone();
-                                    let cipher = state.ciphertext.clone();
-                                    plain.update(cx, |input, cx| {
-                                        input.set_value("", window, cx);
-                                    });
-                                    cipher.update(cx, |input, cx| {
-                                        input.set_value("", window, cx);
-                                    });
-                                }
-                                cx.notify();
-                            })),
-                    )
-                    .when(running, |row| {
-                        row.child(
-                            div()
-                                .text_size(theme::caption())
-                                .text_color(palette.accent)
-                                .child(tr(language, "处理中…")),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_size(theme::caption())
-                            .text_color(palette.sub)
-                            .child(status),
-                    ),
-            );
-        if let Some(error) = error {
-            body.child(crate::design::info_note(palette, error))
-        } else {
-            body
-        }
-        .into_any_element()
+
+        let leading = div().flex().items_center().gap(px(8.0)).child(
+            div()
+                .flex_none()
+                .text_size(theme::caption())
+                .text_color(if error.is_some() {
+                    palette.bad
+                } else if running {
+                    palette.accent
+                } else {
+                    palette.sub
+                })
+                .child(if let Some(error) = &error {
+                    error.clone()
+                } else {
+                    status
+                }),
+        );
+
+        let clear = design::action_button(
+            palette,
+            "crypt-clear-text",
+            tr(language, "清空"),
+            None,
+            design::ActionTone::Quiet,
+            running,
+            cx.listener(|this, _, window, cx| {
+                if let Some(state) = &mut this.crypt_state {
+                    let plain = state.plaintext.clone();
+                    let cipher = state.ciphertext.clone();
+                    plain.update(cx, |input, cx| {
+                        input.set_value("", window, cx);
+                    });
+                    cipher.update(cx, |input, cx| {
+                        input.set_value("", window, cx);
+                    });
+                }
+                cx.notify();
+            }),
+        );
+        let decrypt = design::action_button(
+            palette,
+            "crypt-decrypt-text",
+            tr(language, "解密"),
+            Some(IconName::LockKeyholeOpen),
+            design::ActionTone::Secondary,
+            running,
+            cx.listener(|this, _, _, cx| {
+                this.start_crypt_text(false, cx);
+            }),
+        );
+        let encrypt = div()
+            .debug_selector(|| "crypt-encrypt-text".to_string())
+            .child(design::action_button(
+                palette,
+                "crypt-encrypt-text",
+                tr(language, "加密"),
+                Some(IconName::Lock),
+                design::ActionTone::Primary,
+                running,
+                cx.listener(|this, _, _, cx| {
+                    this.start_crypt_text(true, cx);
+                }),
+            ));
+
+        (
+            vec![
+                design::section(
+                    palette,
+                    tr(language, "编码与压缩"),
+                    tr(language, "解密时自动识别编码、压缩与算法"),
+                    None,
+                    options.into_any_element(),
+                ),
+                design::section(
+                    palette,
+                    tr(language, "文本"),
+                    tr(language, "左侧编辑明文，右侧查看密文或粘贴密文解密"),
+                    None,
+                    panes.into_any_element(),
+                ),
+            ],
+            design::footer_row(
+                leading.into_any_element(),
+                vec![clear, decrypt, encrypt.into_any_element()],
+            ),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1667,7 +1640,6 @@ impl MainView {
             .h(px(300.0))
             .min_w_0()
             .flex_1()
-            .border_color(accent.opacity(0.45))
             .child(
                 div()
                     .flex()
@@ -1791,9 +1763,9 @@ impl MainView {
         palette: &Palette,
         language: Language,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (Vec<AnyElement>, AnyElement) {
         let Some(state) = self.crypt_state.as_ref() else {
-            return div().into_any_element();
+            return (Vec::new(), div().into_any_element());
         };
         let running = state.job.is_some();
         let carrier = state.carrier.clone();
@@ -1812,7 +1784,9 @@ impl MainView {
         let status = state.status.clone();
         let error = state.stego_error.clone().or_else(|| state.error.clone());
         let result = state.stego_result.clone();
-        let carrier_preview = if let Some(carrier) = &carrier {
+        let plaintext_count = state.plaintext.read(cx).value().chars().count();
+
+        let carrier_body = if let Some(carrier) = &carrier {
             div()
                 .flex()
                 .flex_col()
@@ -1821,7 +1795,7 @@ impl MainView {
                     div()
                         .w_full()
                         .h(px(200.0))
-                        .rounded(px(12.0))
+                        .rounded(px(theme::RADIUS_MD))
                         .overflow_hidden()
                         .border_1()
                         .border_color(palette.line)
@@ -1842,291 +1816,228 @@ impl MainView {
                 )
                 .into_any_element()
         } else {
-            design::dropzone(
+            design::empty_state(
                 palette,
                 IconName::Image,
-                34.0,
-                tr(language, "选择或拖入载体图片"),
-                tr(language, "支持 JPG / PNG / BMP；输出为 JPEG 隐写图"),
-                Vec::new(),
+                tr(language, "还没有选择载体图片"),
+                tr(language, "选择 JPG / PNG / BMP 图片，文本会写进像素里"),
                 200.0,
             )
         };
-        let plaintext_count = state.plaintext.read(cx).value().chars().count();
-        let body = div()
+
+        let carrier_section = design::section(
+            palette,
+            tr(language, "载体图片"),
+            tr(language, "隐写会改变像素；输出为 JPEG"),
+            Some(design::action_button(
+                palette,
+                "crypt-pick-carrier",
+                tr(language, "选择图片…"),
+                Some(IconName::FolderOpen),
+                design::ActionTone::Secondary,
+                running,
+                cx.listener(|this, _, window, cx| {
+                    this.crypt_pick_carrier(window, cx);
+                }),
+            )),
+            design::card(palette)
+                .p(px(16.0))
+                .w_full()
+                .child(carrier_body)
+                .into_any_element(),
+        );
+
+        let quality_stepper = design::stepper(
+            palette,
+            "crypt-stego-quality",
+            quality.to_string(),
+            cx.listener(|this, _, _, cx| {
+                if let Some(state) = &mut this.crypt_state {
+                    state.stego_quality = state.stego_quality.saturating_sub(5).max(50);
+                    this.settings.crypt.stego_quality = state.stego_quality;
+                }
+                this.save_settings();
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                if let Some(state) = &mut this.crypt_state {
+                    state.stego_quality = (state.stego_quality + 5).min(100);
+                    this.settings.crypt.stego_quality = state.stego_quality;
+                }
+                this.save_settings();
+                cx.notify();
+            }),
+        );
+        let side_stepper = design::stepper(
+            palette,
+            "crypt-stego-side",
+            if max_side == 0 {
+                tr(language, "原图").to_string()
+            } else {
+                format!("{max_side}px")
+            },
+            cx.listener(|this, _, _, cx| {
+                if let Some(state) = &mut this.crypt_state {
+                    state.stego_max_side = if state.stego_max_side == 0 {
+                        0
+                    } else {
+                        state.stego_max_side.saturating_sub(200).max(200)
+                    };
+                    this.settings.crypt.stego_max_side = state.stego_max_side;
+                }
+                this.save_settings();
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                if let Some(state) = &mut this.crypt_state {
+                    state.stego_max_side = if state.stego_max_side == 0 {
+                        1000
+                    } else {
+                        (state.stego_max_side + 200).min(8000)
+                    };
+                    this.settings.crypt.stego_max_side = state.stego_max_side;
+                }
+                this.save_settings();
+                cx.notify();
+            }),
+        );
+        let output_text = output
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| tr(language, "选择载体后自动生成").to_string());
+        let params_section = design::section(
+            palette,
+            tr(language, "隐写参数"),
+            tr(language, "质量越高越清晰，可隐藏的数据越少"),
+            None,
+            design::card(palette)
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(design::setting_row(
+                    palette,
+                    false,
+                    tr(language, "JPEG 质量"),
+                    tr(language, "50–100"),
+                    quality_stepper,
+                ))
+                .child(design::setting_row(
+                    palette,
+                    false,
+                    tr(language, "最大边长"),
+                    tr(language, "0 表示保留原图尺寸"),
+                    side_stepper,
+                ))
+                .child(design::field_row(
+                    palette,
+                    true,
+                    tr(language, "输出文件"),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(theme::caption())
+                        .text_color(palette.muted)
+                        .child(output_text)
+                        .into_any_element(),
+                ))
+                .into_any_element(),
+        );
+
+        let text_section = design::section(
+            palette,
+            tr(language, "要隐藏的文本"),
+            tr(language, "与文本页共享同一份明文"),
+            Some(
+                div()
+                    .flex_none()
+                    .text_size(theme::caption())
+                    .text_color(palette.muted)
+                    .child(format!("{plaintext_count}"))
+                    .into_any_element(),
+            ),
+            design::card(palette)
+                .w_full()
+                .p(px(14.0))
+                .child(Textarea::new(&state.plaintext).h(px(120.0)).w_full())
+                .into_any_element(),
+        );
+
+        let top = div()
             .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(14.0))
-                    .child(
-                        design::card(palette)
-                            .p(px(16.0))
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .mb(px(10.0))
-                                    .child(
-                                        div()
-                                            .text_size(theme::body())
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(tr(language, "载体图片")),
-                                    )
-                                    .child(
-                                        Button::new("crypt-pick-carrier")
-                                            .label(tr(language, "选择图片…"))
-                                            .outline()
-                                            .h(px(30.0))
-                                            .px(px(12.0))
-                                            .text_size(theme::caption())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.crypt_pick_carrier(window, cx);
-                                            })),
-                                    ),
-                            )
-                            .child(carrier_preview),
-                    )
-                    .child(
-                        design::card(palette)
-                            .p(px(16.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(14.0))
-                            .w(px(340.0))
-                            .child(
-                                div()
-                                    .text_size(theme::body())
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(tr(language, "隐写参数")),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.sub)
-                                            .child(tr(language, "JPEG 质量")),
-                                    )
-                                    .child(design::stepper(
-                                        palette,
-                                        "crypt-stego-quality",
-                                        quality.to_string(),
-                                        cx.listener(|this, _, _, cx| {
-                                            if let Some(state) = &mut this.crypt_state {
-                                                state.stego_quality =
-                                                    state.stego_quality.saturating_sub(5).max(50);
-                                                this.settings.crypt.stego_quality =
-                                                    state.stego_quality;
-                                            }
-                                            this.save_settings();
-                                            cx.notify();
-                                        }),
-                                        cx.listener(|this, _, _, cx| {
-                                            if let Some(state) = &mut this.crypt_state {
-                                                state.stego_quality =
-                                                    (state.stego_quality + 5).min(100);
-                                                this.settings.crypt.stego_quality =
-                                                    state.stego_quality;
-                                            }
-                                            this.save_settings();
-                                            cx.notify();
-                                        }),
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.sub)
-                                            .child(tr(language, "最大边长")),
-                                    )
-                                    .child(design::stepper(
-                                        palette,
-                                        "crypt-stego-side",
-                                        if max_side == 0 {
-                                            tr(language, "原图").to_string()
-                                        } else {
-                                            format!("{max_side}px")
-                                        },
-                                        cx.listener(|this, _, _, cx| {
-                                            if let Some(state) = &mut this.crypt_state {
-                                                state.stego_max_side = if state.stego_max_side == 0
-                                                {
-                                                    0
-                                                } else {
-                                                    state
-                                                        .stego_max_side
-                                                        .saturating_sub(200)
-                                                        .max(200)
-                                                };
-                                                this.settings.crypt.stego_max_side =
-                                                    state.stego_max_side;
-                                            }
-                                            this.save_settings();
-                                            cx.notify();
-                                        }),
-                                        cx.listener(|this, _, _, cx| {
-                                            if let Some(state) = &mut this.crypt_state {
-                                                state.stego_max_side = if state.stego_max_side == 0
-                                                {
-                                                    1000
-                                                } else {
-                                                    (state.stego_max_side + 200).min(8000)
-                                                };
-                                                this.settings.crypt.stego_max_side =
-                                                    state.stego_max_side;
-                                            }
-                                            this.save_settings();
-                                            cx.notify();
-                                        }),
-                                    )),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(4.0))
-                                    .child(
-                                        div()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.sub)
-                                            .child(tr(language, "输出文件")),
-                                    )
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.muted)
-                                            .child(
-                                                output
-                                                    .as_ref()
-                                                    .map(|path| path.display().to_string())
-                                                    .unwrap_or_else(|| {
-                                                        tr(language, "选择载体后自动生成")
-                                                            .to_string()
-                                                    }),
-                                            ),
-                                    ),
-                            ),
-                    ),
-            )
-            .child(
-                design::card(palette)
-                    .p(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .mb(px(8.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .child(
-                                        div()
-                                            .text_size(theme::body())
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(tr(language, "要隐藏的文本")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.muted)
-                                            .child(tr(language, "与文本页共享")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(theme::caption())
-                                            .text_color(palette.muted)
-                                            .child(format!("{plaintext_count}")),
-                                    ),
-                            ),
-                    )
-                    .child(Textarea::new(&state.plaintext).h(px(120.0)).w_full()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .debug_selector(|| "crypt-stego-embed".to_string())
-                            .child(
-                                Button::new("crypt-stego-embed")
-                                    .label(tr(language, "制作隐写图"))
-                                    .disabled(running)
-                                    .icon(icon(IconName::Sparkles, palette.accent_text, 15.0))
-                                    .primary()
-                                    .h(px(components::CONTROL_HEIGHT))
-                                    .px(px(20.0))
-                                    .text_size(theme::body())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.start_crypt_stego_embed(cx);
-                                    })),
-                            ),
-                    )
-                    .child(
-                        Button::new("crypt-stego-extract")
-                            .label(tr(language, "从隐写图读取"))
-                            .disabled(running)
-                            .icon(icon(IconName::Image, palette.accent, 15.0))
-                            .outline()
-                            .h(px(components::CONTROL_HEIGHT))
-                            .px(px(18.0))
-                            .text_size(theme::body())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.crypt_pick_stego_extract(window, cx);
-                            })),
-                    )
-                    .when_some(result, |row, result| {
-                        row.child(
-                            Button::new("crypt-open-stego")
-                                .label(tr(language, "打开所在位置"))
-                                .ghost()
-                                .h(px(components::CONTROL_HEIGHT))
-                                .px(px(14.0))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = open::that(&result);
-                                    let _ = this;
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_size(theme::caption())
-                            .text_color(palette.sub)
-                            .child(status),
-                    ),
-            );
-        if let Some(error) = error {
-            body.child(crate::design::info_note(palette, error))
-        } else {
-            body
+            .items_start()
+            .gap(px(16.0))
+            .w_full()
+            .child(div().flex_1().min_w_0().child(carrier_section))
+            .child(div().w(px(340.0)).flex_none().child(params_section));
+
+        let leading = div().flex().items_center().gap(px(8.0)).child(
+            div()
+                .flex_none()
+                .text_size(theme::caption())
+                .text_color(if error.is_some() {
+                    palette.bad
+                } else if running {
+                    palette.accent
+                } else {
+                    palette.sub
+                })
+                .child(if let Some(error) = &error {
+                    error.clone()
+                } else {
+                    status
+                }),
+        );
+
+        let mut actions = Vec::new();
+        if let Some(result) = result {
+            actions.push(design::action_button(
+                palette,
+                "crypt-open-stego",
+                tr(language, "打开所在位置"),
+                Some(IconName::FolderOpen),
+                design::ActionTone::Quiet,
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    let _ = open::that(&result);
+                    let _ = this;
+                    cx.notify();
+                }),
+            ));
         }
-        .into_any_element()
+        actions.push(design::action_button(
+            palette,
+            "crypt-stego-extract",
+            tr(language, "从隐写图读取"),
+            Some(IconName::Image),
+            design::ActionTone::Secondary,
+            running,
+            cx.listener(|this, _, window, cx| {
+                this.crypt_pick_stego_extract(window, cx);
+            }),
+        ));
+        actions.push(
+            div()
+                .debug_selector(|| "crypt-stego-embed".to_string())
+                .child(design::action_button(
+                    palette,
+                    "crypt-stego-embed",
+                    tr(language, "制作隐写图"),
+                    Some(IconName::Sparkles),
+                    design::ActionTone::Primary,
+                    running,
+                    cx.listener(|this, _, _, cx| {
+                        this.start_crypt_stego_embed(cx);
+                    }),
+                ))
+                .into_any_element(),
+        );
+
+        (
+            vec![top.into_any_element(), text_section],
+            design::footer_row(leading.into_any_element(), actions),
+        )
     }
 }
 

@@ -4,7 +4,6 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::Disableable;
 use rarkzip_engine::{ArchiveFormat, HashAlgorithm};
 
 use crate::app::impls::default_output_dir;
@@ -468,6 +467,7 @@ impl MainView {
         }
         let footer = vec![
             design::secondary_action(
+                &palette,
                 "password-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
@@ -549,6 +549,7 @@ impl MainView {
         ];
         let footer = vec![
             design::secondary_action(
+                &palette,
                 "rename-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
@@ -624,6 +625,7 @@ impl MainView {
         ];
         let footer = vec![
             design::secondary_action(
+                &palette,
                 "new-folder-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
@@ -672,6 +674,7 @@ impl MainView {
         ];
         let footer = vec![
             design::secondary_action(
+                &palette,
                 "comment-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
@@ -1000,6 +1003,7 @@ impl MainView {
 
         let password_text_filter = self.localized("文本密码本");
         let import = design::secondary_icon_action(
+            &palette,
             "pw-import",
             self.localized("导入"),
             IconName::Upload,
@@ -1048,6 +1052,7 @@ impl MainView {
             }),
         );
         let export = design::secondary_icon_action(
+            &palette,
             "pw-export",
             self.localized("导出"),
             IconName::Download,
@@ -1089,37 +1094,23 @@ impl MainView {
             }),
         );
 
-        design::page_shell(
+        design::tool_shell(
             &palette,
-            self.localized("密码管理器"),
-            self.localized("自动试密将按下方顺序执行；手动输入成功的密码会自动追加到末尾"),
-            design::done_button(
-                &palette,
-                self.language,
-                cx.listener(|this, _, window, cx| this.close_page(window, cx)),
-            ),
             vec![
+                div()
+                    .text_size(crate::theme::caption())
+                    .text_color(palette.muted)
+                    .child(
+                        self.localized(
+                            "自动试密将按下方顺序执行；手动输入成功的密码会自动追加到末尾",
+                        ),
+                    )
+                    .into_any_element(),
                 meta_row.into_any_element(),
                 add_row.into_any_element(),
                 table_card.into_any_element(),
             ],
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.0))
-                    .child(note)
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .child(import)
-                            .child(export),
-                    )
-                    .into_any_element(),
-            ),
+            Some(design::footer_row(note, vec![import, export])),
         )
     }
 
@@ -1156,6 +1147,7 @@ impl MainView {
         }
         let footer = vec![
             design::secondary_action(
+                &palette,
                 "pw-delete-cancel",
                 self.localized("取消"),
                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
@@ -1255,67 +1247,74 @@ impl MainView {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| self.localized("尚未选择压缩包").to_string());
-        let target_panel = design::panel(&palette)
-            .flex()
-            .flex_col()
-            .child(design::panel_title(
-                &palette,
-                IconName::Target,
-                self.localized("恢复目标"),
-            ))
-            .child(
-                div()
-                    .mt(px(14.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .h(px(36.0))
-                            .px(px(13.0))
-                            .flex()
-                            .items_center()
-                            .rounded(px(crate::theme::RADIUS_CONTROL))
-                            .border_1()
-                            .border_color(palette.line_strong)
-                            .bg(palette.panel)
-                            .font_family("Cascadia Mono")
-                            .text_size(crate::theme::caption())
-                            .text_color(if self.recovery_path.is_some() {
-                                palette.sub
+        let target_section = design::section(
+            &palette,
+            self.localized("恢复目标"),
+            self.localized("选择要恢复密码的压缩包"),
+            None,
+            design::card(&palette)
+                .w_full()
+                .px(px(20.0))
+                .py(px(16.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .flex_1()
+                        .min_w_0()
+                        .child(icon(
+                            IconName::Folder,
+                            if self.recovery_path.is_some() {
+                                palette.accent
                             } else {
                                 palette.muted
-                            })
-                            .child(path_display),
-                    )
-                    .child(design::secondary_icon_action(
-                        "recovery-pick",
-                        self.localized("选择压缩包…"),
-                        IconName::FolderOpen,
-                        palette.text,
-                        cx.listener(move |this, _, window, cx| {
-                            let Some(path) = crate::components::file_dialog_in(window, move || {
-                                rfd::FileDialog::new()
-                                    .add_filter(
-                                        archive_filter,
-                                        &["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "zst"],
-                                    )
-                                    .pick_file()
-                            }) else {
-                                return;
-                            };
-                            this.recovery_path = Some(path);
-                            this.recovery_result = None;
-                            this.recovery_error = None;
-                            this.recovery_attempts = 0;
-                            this.recovery_total = 0;
-                            cx.notify();
-                        }),
-                    )),
-            );
+                            },
+                            16.0,
+                        ))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(crate::theme::body())
+                                .text_color(if self.recovery_path.is_some() {
+                                    palette.text
+                                } else {
+                                    palette.muted
+                                })
+                                .child(path_display),
+                        ),
+                )
+                .child(design::action_button(
+                    &palette,
+                    "recovery-pick",
+                    self.localized("选择压缩包…"),
+                    Some(IconName::FolderOpen),
+                    design::ActionTone::Secondary,
+                    false,
+                    cx.listener(move |this, _, window, cx| {
+                        let Some(path) = crate::components::file_dialog_in(window, move || {
+                            rfd::FileDialog::new()
+                                .add_filter(
+                                    archive_filter,
+                                    &["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "zst"],
+                                )
+                                .pick_file()
+                        }) else {
+                            return;
+                        };
+                        this.recovery_path = Some(path);
+                        this.recovery_result = None;
+                        this.recovery_error = None;
+                        this.recovery_attempts = 0;
+                        this.recovery_total = 0;
+                        cx.notify();
+                    }),
+                ))
+                .into_any_element(),
+        );
 
         let thread_stepper = design::stepper(
             &palette,
@@ -1349,8 +1348,8 @@ impl MainView {
                 .gap(px(4.0))
                 .px(px(16.0))
                 .py(px(14.0))
-                .rounded(px(crate::theme::RADIUS_OVERLAY))
-                .border(px(1.5))
+                .rounded(px(crate::theme::RADIUS_MD))
+                .border_1()
                 .border_color(if selected {
                     palette.accent
                 } else {
@@ -1359,7 +1358,7 @@ impl MainView {
                 .bg(if selected {
                     palette.accent_softer
                 } else {
-                    palette.bg
+                    transparent_black()
                 })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1480,16 +1479,11 @@ impl MainView {
                     .items_center()
                     .justify_between()
                     .gap(px(12.0))
-                    .px(px(16.0))
-                    .py(px(14.0))
-                    .rounded(px(crate::theme::RADIUS_OVERLAY))
-                    .border(px(1.5))
-                    .border_dashed()
-                    .border_color(palette.line_strong)
                     .child(status)
                     .child({
                         let dictionary_filter = self.localized("字典/密码本");
                         design::secondary_icon_action(
+                            &palette,
                             "recovery-dict",
                             self.localized("选择字典…"),
                             IconName::FileText,
@@ -1630,34 +1624,31 @@ impl MainView {
             }
         };
 
-        let mode_panel = design::panel(&palette)
-            .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(
+        let mode_section = design::section(
+            &palette,
+            self.localized("恢复模式"),
+            self.localized("按字典、掩码或暴力枚举生成候选密码"),
+            Some(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(design::panel_title(
-                        &palette,
-                        IconName::Key,
-                        self.localized("恢复模式"),
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .text_size(crate::theme::body())
-                            .text_color(palette.sub)
-                            .child(self.localized("线程"))
-                            .child(thread_stepper),
-                    ),
-            )
-            .child(mode_cards)
-            .child(params);
+                    .gap(px(10.0))
+                    .text_size(crate::theme::body())
+                    .text_color(palette.sub)
+                    .child(self.localized("线程"))
+                    .child(thread_stepper)
+                    .into_any_element(),
+            ),
+            design::card(&palette)
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(div().px(px(20.0)).py(px(16.0)).child(mode_cards))
+                .child(design::row_separator(&palette))
+                .child(div().px(px(20.0)).py(px(16.0)).child(params))
+                .into_any_element(),
+        );
 
         let percent = if self.recovery_total > 0 {
             (self.recovery_attempts as f64 / self.recovery_total as f64 * 100.0) as f32
@@ -1666,6 +1657,7 @@ impl MainView {
         };
         let status: Option<AnyElement> = if running {
             let pause = design::secondary_icon_action(
+                &palette,
                 "recovery-pause",
                 if paused {
                     self.localized("继续")
@@ -1685,6 +1677,7 @@ impl MainView {
                 }),
             );
             let cancel = design::secondary_icon_action(
+                &palette,
                 "recovery-cancel",
                 self.localized("取消"),
                 IconName::X,
@@ -1695,7 +1688,10 @@ impl MainView {
                 }),
             );
             Some(
-                design::panel(&palette)
+                design::card(&palette)
+                    .w_full()
+                    .px(px(20.0))
+                    .py(px(14.0))
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
@@ -1740,7 +1736,10 @@ impl MainView {
         } else if let Some(password) = &self.recovery_result {
             let copy = password.clone();
             Some(
-                design::panel(&palette)
+                design::card(&palette)
+                    .w_full()
+                    .px(px(20.0))
+                    .py(px(14.0))
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
@@ -1770,6 +1769,7 @@ impl MainView {
                                     .child(password.clone()),
                             )
                             .child(design::secondary_icon_action(
+                                &palette,
                                 "recovery-copy",
                                 self.localized("复制"),
                                 IconName::Copy,
@@ -1792,52 +1792,22 @@ impl MainView {
         };
 
         let can_start = !running && self.recovery_path.is_some();
-        let start_button = {
-            let mut button = div()
-                .id("recovery-start")
-                .role(Role::Button)
-                .aria_label(self.localized("开始恢复"))
-                .w_full()
-                .h(px(44.0))
-                .rounded(px(crate::theme::RADIUS_OVERLAY))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(8.0))
-                .text_size(crate::theme::body())
-                .font_weight(FontWeight::MEDIUM)
-                .bg(if can_start {
-                    palette.accent
-                } else {
-                    palette.line
-                })
-                .text_color(if can_start {
-                    palette.accent_text
-                } else {
-                    palette.muted
-                })
-                .child(icon(
-                    IconName::Play,
-                    if can_start {
-                        palette.accent_text
+        let start_button =
+            div()
+                .debug_selector(|| "recovery-start".to_string())
+                .child(design::action_button(
+                    &palette,
+                    "recovery-start",
+                    if running {
+                        self.localized("恢复中…")
                     } else {
-                        palette.muted
+                        self.localized("开始恢复")
                     },
-                    17.0,
-                ))
-                .child(if running {
-                    self.localized("恢复中…")
-                } else {
-                    self.localized("开始恢复")
-                });
-            if can_start {
-                button = button
-                    .cursor_pointer()
-                    .hover(|style| style.bg(palette.accent_hover))
-                    .on_click(cx.listener(|this, _, _, cx| this.start_password_recovery(cx)));
-            }
-            button.into_any_element()
-        };
+                    Some(IconName::Play),
+                    design::ActionTone::Primary,
+                    !can_start,
+                    cx.listener(|this, _, _, cx| this.start_password_recovery(cx)),
+                ));
 
         let note = design::info_note(
             &palette,
@@ -1850,25 +1820,20 @@ impl MainView {
                 .items_center()
                 .child(stepper)
                 .into_any_element(),
-            target_panel.into_any_element(),
-            mode_panel.into_any_element(),
+            target_section,
+            mode_section,
         ];
         if let Some(status) = status {
             body.push(status);
         }
 
-        design::page_shell_bare(
+        design::tool_shell(
             &palette,
             body,
-            Some(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(note)
-                    .child(start_button)
-                    .into_any_element(),
-            ),
+            Some(design::footer_row(
+                note,
+                vec![start_button.into_any_element()],
+            )),
         )
     }
 
@@ -1964,6 +1929,7 @@ impl MainView {
         let body = vec![rows.into_any_element()];
         let footer = vec![
             design::secondary_icon_action(
+                &palette,
                 "toolbar-reset",
                 self.localized("全部显示"),
                 IconName::RotateCcw,
@@ -2250,6 +2216,7 @@ impl MainView {
         let body = vec![rows.into_any_element()];
         let footer = vec![
             design::secondary_icon_action(
+                &palette,
                 "columns-reset",
                 self.localized("恢复默认"),
                 IconName::RotateCcw,
@@ -2357,21 +2324,6 @@ impl MainView {
                 tr(language, "等待开始").to_string(),
             )
         };
-        let recalc = Button::new("hash-recalc")
-            .label(if has_results {
-                tr(language, "重新计算")
-            } else {
-                tr(language, "开始计算")
-            })
-            .icon(icon(IconName::RotateCcw, palette.text, 14.0))
-            .outline()
-            .h(px(32.0))
-            .px(px(12.0))
-            .text_size(crate::theme::caption())
-            .disabled(running || count == 0)
-            .opacity(if running || count == 0 { 0.45 } else { 1.0 })
-            .on_click(cx.listener(|this, _, _, cx| this.start_hash_batch(cx)));
-
         let status_row = div()
             .flex()
             .items_center()
@@ -2439,9 +2391,7 @@ impl MainView {
                             ))
                         }),
                 )
-            })
-            .child(div().flex_1())
-            .child(recalc);
+            });
 
         let verify_hint = if expected.contains_key("*") {
             tr(language, "已识别粘贴哈希").to_string()
@@ -2495,43 +2445,21 @@ impl MainView {
         for algorithm in HashAlgorithm::ALL {
             let selected = algorithms.contains(&algorithm);
             column_row = column_row.child(
-                div()
-                    .id(format!("hash-alg-{}", algorithm.name()))
-                    .role(Role::Button)
-                    .aria_label(algorithm.label())
-                    .h(px(26.0))
-                    .px(px(8.0))
-                    .rounded(px(5.0))
-                    .border_1()
-                    .border_color(if selected {
-                        palette.accent_soft
-                    } else {
-                        palette.line
-                    })
-                    .bg(if selected {
-                        palette.accent_soft
-                    } else {
-                        palette.bg
-                    })
-                    .text_size(crate::theme::caption())
-                    .text_color(if selected {
-                        palette.accent
-                    } else {
-                        palette.sub
-                    })
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .hover(|style| style.border_color(palette.line_strong))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_hash_algorithm(algorithm, cx);
-                    }))
-                    .child(algorithm.label()),
+                design::filter_chip(
+                    &palette,
+                    format!("hash-alg-{}", algorithm.name()),
+                    algorithm.label(),
+                    selected,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_hash_algorithm(algorithm, cx);
+                })),
             );
         }
 
         let add_file = || {
             design::secondary_icon_action(
+                &palette,
                 "hashbatch-files",
                 tr(language, "添加文件…"),
                 IconName::Plus,
@@ -2541,6 +2469,7 @@ impl MainView {
         };
         let add_folder = || {
             design::secondary_icon_action(
+                &palette,
                 "hashbatch-folder",
                 tr(language, "添加文件夹…"),
                 IconName::FolderOpen,
@@ -2551,6 +2480,7 @@ impl MainView {
         let checksum_filter = tr(language, "校验文件");
         let load_checksum = || {
             design::secondary_icon_action(
+                &palette,
                 "hashbatch-verify-file",
                 tr(language, "载入校验文件…"),
                 IconName::Upload,
@@ -2903,57 +2833,48 @@ impl MainView {
         }
 
         let export_format = self.hash_export_format;
-        let mut format_row = div().flex().items_center().gap(px(4.0)).child(
-            div()
-                .text_size(crate::theme::caption())
-                .text_color(palette.muted)
-                .child(tr(language, "导出格式")),
-        );
+        let mut format_items = Vec::new();
         for format in HashExportFormat::ALL {
-            let selected = format == export_format;
-            format_row = format_row.child(
-                div()
-                    .id(format!("hash-format-{}", format.extension()))
-                    .role(Role::Button)
-                    .aria_label(format.label())
-                    .h(px(26.0))
-                    .px(px(7.0))
-                    .rounded(px(5.0))
-                    .bg(if selected {
-                        palette.accent_soft
-                    } else {
-                        palette.bg
-                    })
-                    .text_size(crate::theme::caption())
-                    .text_color(if selected {
-                        palette.accent
-                    } else {
-                        palette.sub
-                    })
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.hash_export_format = format;
-                        cx.notify();
-                    }))
-                    .child(format.label()),
+            format_items.push(
+                design::segment_item(
+                    &palette,
+                    format!("hash-format-{}", format.extension()),
+                    format.label(),
+                    None,
+                    format == export_format,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.hash_export_format = format;
+                    cx.notify();
+                }))
+                .into_any_element(),
             );
         }
+        let format_row = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(crate::theme::caption())
+                    .text_color(palette.muted)
+                    .child(tr(language, "导出格式")),
+            )
+            .child(design::segmented_bar(&palette, format_items));
 
         let export_text =
             hash_export_contents(&self.hash_batch_results, export_format, &self.settings.hash);
         let export_value = export_text.clone();
-        let export = Button::new("hash-export")
-            .label(tr(language, "导出…"))
-            .icon(icon(IconName::Download, palette.text, 14.0))
-            .outline()
-            .h(px(32.0))
-            .px(px(12.0))
-            .text_size(crate::theme::caption())
-            .disabled(export_text.is_empty())
-            .opacity(if export_text.is_empty() { 0.45 } else { 1.0 })
-            .on_click(cx.listener(move |this, _, window, cx| {
+        let export_empty = export_text.is_empty();
+        let export = design::action_button(
+            &palette,
+            "hash-export",
+            tr(language, "导出…"),
+            Some(IconName::Download),
+            design::ActionTone::Secondary,
+            export_empty,
+            cx.listener(move |this, _, window, cx| {
                 if export_value.is_empty() {
                     this.show_toast(tr(language, "没有可导出的哈希"), ToastKind::Info, cx);
                     return;
@@ -2979,36 +2900,43 @@ impl MainView {
                         cx,
                     ),
                 }
-            }));
+            }),
+        );
         let copy_value = export_text;
-        let copy_all = Button::new("hash-copy-all")
-            .label(tr(language, "复制全部"))
-            .icon(icon(IconName::Copy, palette.text, 14.0))
-            .outline()
-            .h(px(32.0))
-            .px(px(12.0))
-            .text_size(crate::theme::caption())
-            .disabled(copy_value.is_empty())
-            .opacity(if copy_value.is_empty() { 0.45 } else { 1.0 })
-            .on_click(cx.listener(move |this, _, _, cx| {
+        let copy_empty = copy_value.is_empty();
+        let copy_all = design::action_button(
+            &palette,
+            "hash-copy-all",
+            tr(language, "复制全部"),
+            Some(IconName::Copy),
+            design::ActionTone::Secondary,
+            copy_empty,
+            cx.listener(move |this, _, _, cx| {
                 if copy_value.is_empty() {
                     this.show_toast(tr(language, "没有可复制的哈希"), ToastKind::Info, cx);
                     return;
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(copy_value.clone()));
                 this.show_toast(tr(language, "哈希结果已复制"), ToastKind::Success, cx);
-            }));
+            }),
+        );
+        let start = design::action_button(
+            &palette,
+            "hash-recalc",
+            if has_results {
+                tr(language, "重新计算")
+            } else {
+                tr(language, "开始计算")
+            },
+            Some(IconName::RotateCcw),
+            design::ActionTone::Primary,
+            running || count == 0,
+            cx.listener(|this, _, _, cx| this.start_hash_batch(cx)),
+        );
 
-        let footer = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(format_row)
-            .child(div().flex_1())
-            .child(copy_all)
-            .child(export)
-            .into_any_element();
-        design::page_shell_bare(&palette, body, Some(footer))
+        let footer =
+            design::footer_row(format_row.into_any_element(), vec![copy_all, export, start]);
+        design::tool_shell(&palette, body, Some(footer))
     }
 
     fn hash_rows_text(&self) -> String {
@@ -3234,6 +3162,7 @@ impl MainView {
         let comment_value = self.new_comment.read(cx).value().to_string();
 
         let add_files = design::secondary_icon_action(
+            &palette,
             "new-add-files",
             self.localized("添加文件"),
             IconName::FileText,
@@ -3243,6 +3172,7 @@ impl MainView {
             }),
         );
         let add_folder = design::secondary_icon_action(
+            &palette,
             "new-add-folder",
             self.localized("添加文件夹"),
             IconName::FolderOpen,
@@ -3955,38 +3885,41 @@ impl MainView {
                 .into_any_element()
         });
 
-        let advanced_toggle = design::link_action(
+        let advanced_toggle = design::action_button(
+            &palette,
             "new-advanced-toggle",
             if advanced_open {
                 self.localized("收起选项")
             } else {
                 self.localized("更多选项")
             },
-            &palette,
+            None,
+            design::ActionTone::Quiet,
+            false,
             cx.listener(|this, _, window, cx| {
                 this.toggle_new_advanced(window, cx);
             }),
         );
 
-        let estimate_bar = div()
-            .w_full()
+        let estimate_leading = div()
             .flex()
             .items_center()
-            .gap(px(16.0))
+            .gap(px(12.0))
             .child(advanced_toggle)
+            .child(div().w(px(1.0)).h(px(16.0)).flex_none().bg(palette.line))
             .child(
                 div()
                     .flex_none()
-                    .text_size(crate::theme::body())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette.text)
+                    .text_size(crate::theme::font_px(12.5))
+                    .text_color(palette.muted)
                     .child(self.localized("预估结果")),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(crate::theme::body())
+                    .truncate()
+                    .text_size(crate::theme::font_px(12.5))
                     .text_color(if source_bytes > 0 {
                         palette.sub
                     } else {
@@ -3994,33 +3927,37 @@ impl MainView {
                     })
                     .child(estimate),
             )
-            .when(self.feature_window.is_some(), |this| {
-                this.child(
-                    Button::new("new-cancel")
-                        .label(self.localized("取消"))
-                        .outline()
-                        .h(px(36.0))
-                        .px(px(16.0))
-                        .text_size(crate::theme::body())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.close_feature_window(window, cx);
-                        })),
-                )
-            })
-            .child(
-                div().debug_selector(|| "new-create".to_string()).child(
-                    Button::new("new-create")
-                        .label(self.localized("开始压缩"))
-                        .icon(icon(IconName::Play, palette.accent_text, 15.0))
-                        .primary()
-                        .h(px(36.0))
-                        .px(px(16.0))
-                        .text_size(crate::theme::body())
-                        .disabled(!can_create)
-                        .opacity(if can_create { 1.0 } else { 0.45 })
-                        .on_click(cx.listener(|this, _, _, cx| this.start_create(cx))),
-                ),
-            );
+            .into_any_element();
+
+        let mut estimate_actions = Vec::new();
+        if self.feature_window.is_some() {
+            estimate_actions.push(design::action_button(
+                &palette,
+                "new-cancel",
+                self.localized("取消"),
+                None,
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(|this, _, window, cx| {
+                    this.close_feature_window(window, cx);
+                }),
+            ));
+        }
+        estimate_actions.push(
+            div()
+                .debug_selector(|| "new-create".to_string())
+                .child(design::action_button(
+                    &palette,
+                    "new-create",
+                    self.localized("开始压缩"),
+                    Some(IconName::Play),
+                    design::ActionTone::Primary,
+                    !can_create,
+                    cx.listener(|this, _, _, cx| this.start_create(cx)),
+                ))
+                .into_any_element(),
+        );
+        let estimate_bar = design::footer_row(estimate_leading, estimate_actions);
 
         let mut body = vec![
             src_head.into_any_element(),
@@ -4060,7 +3997,7 @@ impl MainView {
             main_column.into_any_element()
         };
 
-        design::page_shell_bare(
+        design::tool_shell(
             &palette,
             vec![layout],
             Some(estimate_bar.into_any_element()),

@@ -3,9 +3,7 @@
 //! 设计稿使用浅色卡片、12px 圆角、靛蓝强调色与 30px 页面留白。
 //! 这里的辅助函数只负责外观与交互语义，业务状态仍由 `MainView` 持有。
 
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
-use gpui_kit::component::Disableable;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -84,16 +82,28 @@ pub fn v_scrollbar_sized<H: ScrollbarHandle + Clone>(
 
 /// 浮层投影：只给菜单、下拉、弹窗这类真正浮在内容之上的元素用。
 ///
-/// 静态卡片不再投影——页面底色比卡片深一档，1px 描边已经能分层，
-/// 再叠阴影只会让整块界面显得"浮"。
+/// 亮色下改用"接触阴影"（`y=0`，小 sigma）替代 1px 描边：
+/// 描边比紧挨着它的阴影更黑，在白色纸面上会读成一笔画上去的线；
+/// 接触阴影在边缘最暗、两三像素内淡出，分层靠光感而不是靠线。
 pub fn popup_shadow() -> Vec<BoxShadow> {
-    vec![
-        BoxShadow::new(px(0.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.10)).blur_radius(px(12.0)),
-        BoxShadow::new(px(0.0), px(1.0), hsla(0.0, 0.0, 0.0, 0.06)).blur_radius(px(3.0)),
-    ]
+    if crate::theme::mica_on() {
+        // 材质下浮层要压过背后的纹理，阴影给足。
+        vec![
+            BoxShadow::new(px(0.0), px(3.0), hsla(0.0, 0.0, 0.0, 0.16)).blur_radius(px(8.0)),
+            BoxShadow::new(px(0.0), px(1.0), hsla(0.0, 0.0, 0.0, 0.20)).blur_radius(px(2.0)),
+        ]
+    } else {
+        vec![
+            BoxShadow::new(px(0.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.10)).blur_radius(px(12.0)),
+            BoxShadow::new(px(0.0), px(1.0), hsla(0.0, 0.0, 0.0, 0.06)).blur_radius(px(3.0)),
+        ]
+    }
 }
 
-/// 白色卡片：1px 描边 + 6px 圆角，不使用投影。
+/// 纸面卡片：1px 发丝线 + 8px 圆角，不使用投影。
+///
+/// 卡片底色现在接近实白，边界交给 10% 的 `line` 就够；早期卡底只有 66% 白，
+/// 与纸面几乎同色，只能用 22% 的强描边分区，满屏都是一圈深灰线。
 pub fn card(palette: &Palette) -> Div {
     div()
         .rounded(px(RADIUS_MD))
@@ -102,9 +112,412 @@ pub fn card(palette: &Palette) -> Div {
         .bg(palette.card)
 }
 
-/// 带内边距的卡片。
-pub fn panel(palette: &Palette) -> Div {
-    card(palette).px(px(16.0)).py(px(16.0))
+/// 浮动内容卡：Mica 下是"纸面 + 边距"的一张纸。
+///
+/// 这是整套改造的核心容器——内容不再铺满窗口，而是浮在材质上的一张纸。
+/// 分层只靠 1px 发丝线和近白纸面，不加投影：Mica 本身带光照方向，
+/// 再叠一层阴影会把内容读成弹层。
+///
+/// 上边**不留缝**：纸直接贴住 48px 标题栏，页签/按钮在栏里居中后自然
+/// 上下各 8；再加 `mt` 会把标题栏和内容拆成两条互不相干的横带。
+pub fn floating_card(palette: &Palette) -> Div {
+    div()
+        .rounded(px(RADIUS_MD))
+        .bg(palette.paper)
+        .border_1()
+        .border_color(palette.line)
+        .mx(px(palette.paper_gap))
+        .mb(px(palette.paper_gap))
+        .overflow_hidden()
+}
+
+/// 分组标题行：标题在卡外，右侧可以挂一个动作按钮。
+///
+/// dmrs 的做法是「标题回答这一块讲什么，卡片只装行」。把标题塞进卡内，
+/// 每张卡就变成一个小页面，页面里再出现第二个标题时层级立刻乱掉。
+pub fn section_head(
+    palette: &Palette,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    trailing: Option<AnyElement>,
+) -> AnyElement {
+    let description = description.into();
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(16.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(crate::theme::font_px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.sub)
+                        .child(title.into()),
+                )
+                .when(!description.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .text_size(crate::theme::font_px(11.5))
+                            .text_color(palette.muted)
+                            .child(description),
+                    )
+                }),
+        )
+        .when_some(trailing, |this, trailing| {
+            this.child(div().flex_none().child(trailing))
+        })
+        .into_any_element()
+}
+
+/// 完整分组：卡外标题 + 卡片本体。
+pub fn section(
+    palette: &Palette,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    trailing: Option<AnyElement>,
+    card: AnyElement,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(7.0))
+        .child(section_head(palette, title, description, trailing))
+        .child(card)
+        .into_any_element()
+}
+
+/// 卡内行之间的发丝线：内缩 20，和行文字左边缘对齐。
+pub fn row_separator(palette: &Palette) -> AnyElement {
+    div()
+        .h(px(1.0))
+        .mx(px(20.0))
+        .bg(palette.line)
+        .into_any_element()
+}
+
+/// 页脚内容：左侧状态/说明，右侧紧凑动作组。
+///
+/// 页脚的外框（贴底、上边线、内距）由 `page_shell_inner` 负责，
+/// 这里只解决对齐：状态不能被按钮挤成两行，动作永远贴右。
+pub fn footer_row(leading: AnyElement, actions: Vec<AnyElement>) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .child(div().flex_1().min_w_0().child(leading))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.0))
+                .children(actions),
+        )
+        .into_any_element()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionTone {
+    Primary,
+    Secondary,
+    Quiet,
+    Danger,
+}
+
+/// 统一动作按钮：32px 高 / 12.5px 字 / 8px 圆角。
+///
+/// - Primary：强调色实底；
+/// - Secondary：**透明底 + 1px line_strong 轮廓**。纸面上再铺一层按钮底色
+///   会读成第二张卡片，轮廓已经足够让它立住；
+/// - Quiet：无底无框，悬停才出墨洗；
+/// - Danger：红字 + 淡红悬停。
+///
+/// 禁用态用中性灰（`line`），不是把强调色整体调透明：Mica 下纸面半透，
+/// 淡化的强调色会变成一块脏色，而中性灰读起来就是"不能点"。
+pub fn action_button(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    icon_name: Option<IconName>,
+    tone: ActionTone,
+    disabled: bool,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label = label.into();
+    let id = id.into();
+    // 按钮的 id 同时作为测试/调试选择器：页面里的动作按钮不再另包一层，
+    // 自动化仍能按原来的名字点到它。
+    let debug_id = id.to_string();
+    let mut button = div()
+        .id(id)
+        .debug_selector(move || debug_id.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .h(px(CONTROL_HEIGHT))
+        .px(px(if tone == ActionTone::Quiet {
+            10.0
+        } else {
+            14.0
+        }))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(7.0))
+        .rounded(px(RADIUS_MD))
+        .text_size(crate::theme::font_px(12.5));
+
+    match tone {
+        ActionTone::Primary if !disabled => {
+            button = button.bg(palette.accent).text_color(palette.accent_text);
+        }
+        ActionTone::Primary => {
+            button = button.bg(palette.line).text_color(palette.muted);
+        }
+        ActionTone::Secondary if !disabled => {
+            button = button
+                .border_1()
+                .border_color(palette.line_strong)
+                .text_color(palette.text);
+        }
+        ActionTone::Secondary => {
+            button = button
+                .border_1()
+                .border_color(palette.line)
+                .text_color(palette.muted);
+        }
+        ActionTone::Quiet if !disabled => {
+            button = button.text_color(palette.sub);
+        }
+        ActionTone::Quiet => {
+            button = button.text_color(palette.muted);
+        }
+        ActionTone::Danger if !disabled => {
+            button = button
+                .border_1()
+                .border_color(palette.bad.opacity(0.45))
+                .text_color(palette.bad);
+        }
+        ActionTone::Danger => {
+            button = button
+                .border_1()
+                .border_color(palette.line)
+                .text_color(palette.muted);
+        }
+    }
+
+    if let Some(icon_name) = icon_name {
+        let icon_color = if disabled {
+            palette.muted
+        } else {
+            match tone {
+                ActionTone::Primary => palette.accent_text,
+                ActionTone::Secondary => palette.sub,
+                ActionTone::Quiet => palette.muted,
+                ActionTone::Danger => palette.bad,
+            }
+        };
+        button = button.child(icon(icon_name, icon_color, 15.0));
+    }
+    button = button.child(label);
+
+    if disabled {
+        button = button.cursor_default();
+    } else {
+        button = match tone {
+            ActionTone::Primary => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.accent_hover))
+                .active(|style| style.bg(palette.accent_active))
+                .on_click(handler(onclick)),
+            ActionTone::Secondary => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.hover))
+                .active(|style| style.bg(palette.hover_strong))
+                .on_click(handler(onclick)),
+            ActionTone::Quiet => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.hover).text_color(palette.text))
+                .active(|style| style.bg(palette.hover_strong).text_color(palette.text))
+                .on_click(handler(onclick)),
+            ActionTone::Danger => button
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.bad_soft))
+                .active(|style| style.bg(palette.bad_soft))
+                .on_click(handler(onclick)),
+        };
+    }
+    button.into_any_element()
+}
+
+/// 分段控件的容器（34px 高，3px 内距）。
+pub fn segmented_bar(palette: &Palette, children: Vec<AnyElement>) -> AnyElement {
+    div()
+        .h(px(34.0))
+        .p(px(3.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(palette.line)
+        .bg(palette.panel)
+        .children(children)
+        .into_any_element()
+}
+
+/// 分段控件里的一项。选中块在亮色下是白卡，暗色下是中性提亮。
+pub fn segment_item(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    icon_name: Option<IconName>,
+    selected: bool,
+) -> Stateful<Div> {
+    let label = label.into();
+    let selected_bg = if palette.dark {
+        palette.selection
+    } else {
+        palette.card
+    };
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .h(px(28.0))
+        .px(px(12.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(7.0))
+        .rounded(px(8.0))
+        .text_size(crate::theme::font_px(12.5))
+        .when(selected, |this| {
+            this.bg(selected_bg)
+                .text_color(palette.text)
+                .font_weight(FontWeight::MEDIUM)
+        })
+        .when(!selected, |this| {
+            this.text_color(palette.sub)
+                .hover(|style| style.bg(palette.hover).text_color(palette.text))
+        })
+        .when_some(icon_name, |this, icon_name| {
+            this.child(icon(
+                icon_name,
+                if selected {
+                    palette.text
+                } else {
+                    palette.muted
+                },
+                14.0,
+            ))
+        })
+        .child(label)
+}
+
+/// 多选过滤芯片（哈希算法列这类"可以同时开几个"的开关）。
+pub fn filter_chip(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    let label = label.into();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .h(px(28.0))
+        .px(px(10.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(7.0))
+        .border_1()
+        .border_color(if selected {
+            palette.accent.opacity(0.45)
+        } else {
+            palette.line
+        })
+        .bg(if selected {
+            palette.accent_soft
+        } else {
+            transparent_black()
+        })
+        .text_size(crate::theme::font_px(12.0))
+        .text_color(if selected {
+            palette.accent
+        } else {
+            palette.sub
+        })
+        .cursor_pointer()
+        .hover(|style| {
+            if selected {
+                style
+            } else {
+                style
+                    .border_color(palette.line_strong)
+                    .text_color(palette.text)
+            }
+        })
+        .child(label)
+}
+
+/// 空状态：图标 + 一句主文案 + 一句说明，纵向居中。
+pub fn empty_state(
+    palette: &Palette,
+    icon_name: IconName,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    min_height: f32,
+) -> AnyElement {
+    let description = description.into();
+    div()
+        .w_full()
+        .min_h(px(min_height))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .py(px(18.0))
+        .child(
+            div()
+                .w(px(42.0))
+                .h(px(42.0))
+                .mb(px(2.0))
+                .rounded(px(10.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(palette.panel)
+                .child(icon(icon_name, palette.muted, 20.0)),
+        )
+        .child(
+            div()
+                .text_size(crate::theme::font_px(13.0))
+                .text_color(palette.sub)
+                .child(title.into()),
+        )
+        .when(!description.is_empty(), |this| {
+            this.child(
+                div()
+                    .text_size(crate::theme::font_px(12.0))
+                    .text_color(palette.muted)
+                    .child(description),
+            )
+        })
+        .into_any_element()
 }
 
 pub fn field_label(palette: &Palette, text: impl Into<SharedString>) -> Div {
@@ -116,34 +529,21 @@ pub fn field_label(palette: &Palette, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-pub fn done_button(
-    palette: &Palette,
-    language: crate::i18n::Language,
-    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    Button::new("page-done")
-        .label(crate::i18n::tr(language, "完成"))
-        .icon(icon(IconName::Check, palette.accent_text, 15.0))
-        .primary()
-        .h(px(CONTROL_HEIGHT))
-        .px(px(16.0))
-        .text_size(crate::theme::font_px(13.0))
-        .on_click(onclick)
-        .into_any_element()
-}
-
 pub fn secondary_action(
+    palette: &Palette,
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    Button::new(id)
-        .label(label)
-        .outline()
-        .h(px(CONTROL_HEIGHT))
-        .px(px(16.0))
-        .text_size(crate::theme::font_px(13.0))
-        .on_click(onclick)
+) -> AnyElement {
+    action_button(
+        palette,
+        id,
+        label,
+        None,
+        ActionTone::Secondary,
+        false,
+        onclick,
+    )
 }
 
 pub fn primary_icon_action(
@@ -153,34 +553,35 @@ pub fn primary_icon_action(
     palette: &Palette,
     disabled: bool,
     onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    Button::new(id)
-        .label(label)
-        .icon(icon(name, palette.accent_text, 15.0))
-        .primary()
-        .h(px(CONTROL_HEIGHT))
-        .px(px(16.0))
-        .text_size(crate::theme::font_px(13.0))
-        .disabled(disabled)
-        .opacity(if disabled { 0.45 } else { 1.0 })
-        .on_click(onclick)
+) -> AnyElement {
+    action_button(
+        palette,
+        id,
+        label,
+        Some(name),
+        ActionTone::Primary,
+        disabled,
+        onclick,
+    )
 }
 
 pub fn secondary_icon_action(
+    palette: &Palette,
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     name: IconName,
-    color: Hsla,
+    _tint: Hsla,
     onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    Button::new(id)
-        .label(label)
-        .icon(icon(name, color, 15.0))
-        .outline()
-        .h(px(CONTROL_HEIGHT))
-        .px(px(16.0))
-        .text_size(crate::theme::font_px(13.0))
-        .on_click(onclick)
+) -> AnyElement {
+    action_button(
+        palette,
+        id,
+        label,
+        Some(name),
+        ActionTone::Secondary,
+        false,
+        onclick,
+    )
 }
 
 pub fn link_action(
@@ -231,7 +632,10 @@ pub fn icon_action(
         .when(disabled, |this| this.opacity(0.3))
         .when(!disabled, |this| {
             this.cursor_pointer()
-                .hover(|style| style.bg(palette.accent_soft))
+                // 图标按钮的悬停是**中性墨洗**，不是浅强调色：
+                // dmrs 里这一类按钮一律用 wash_strong，强调色只留给主按钮和选中态。
+                // 用 accent_soft 会让一排小图标在悬停时整片泛蓝，抢走视线。
+                .hover(|style| style.bg(palette.hover_strong))
                 .on_click(handler(onclick))
         });
     element = element.child(icon(name, tint, 15.0));
@@ -357,24 +761,8 @@ pub fn page_head(
         .child(div().flex_none().child(trailing))
 }
 
-/// 功能页整页框架：标题行 + 可滚动内容 + 固定在底部的操作区。
-pub fn page_shell(
-    palette: &Palette,
-    title: impl Into<SharedString>,
-    subtitle: impl Into<SharedString>,
-    trailing: AnyElement,
-    body: Vec<AnyElement>,
-    footer: Option<AnyElement>,
-) -> AnyElement {
-    page_shell_inner(
-        palette,
-        Some(page_head(palette, title, subtitle, trailing)),
-        body,
-        footer,
-    )
-}
-
-/// 无页头版本：独立窗口已有标题栏，内容直接从页面主体开始。
+/// 无页头版本：主窗口内的二级页（任务中心）用，
+/// 内容仍装在一张浮起的纸里，和设置页保持同一种页面形态。
 pub fn page_shell_bare(
     palette: &Palette,
     body: Vec<AnyElement>,
@@ -383,9 +771,13 @@ pub fn page_shell_bare(
     page_shell_inner(palette, None, body, footer)
 }
 
-fn page_shell_inner(
+/// 独立工具窗口的页面骨架：内容直接落在 Mica 上，不再先铺一层整页卡。
+///
+/// 整页卡会让窗口变成「窗口 → 大卡 → 小卡」三层，材质被盖掉，分组卡也失去
+/// 边界感；工具窗口本身没有主窗口那套壳层，不需要再靠一张纸来承载内容。
+/// 只有真正需要分组/交互的区域（表单组、拖放区、结果）才用 `card()`。
+pub fn tool_shell(
     palette: &Palette,
-    head: Option<Div>,
     body: Vec<AnyElement>,
     footer: Option<AnyElement>,
 ) -> AnyElement {
@@ -393,7 +785,75 @@ fn page_shell_inner(
         .flex()
         .flex_col()
         .size_full()
-        .bg(palette.page)
+        .overflow_hidden()
+        .child(
+            div()
+                .id("tool-scroll")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .overflow_y_scroll()
+                .child(
+                    div().w_full().flex().justify_center().child(
+                        div()
+                            .w_full()
+                            .max_w(px(PAGE_MAX_WIDTH))
+                            .px(px(24.0))
+                            // 顶距收小：工具窗口没有整页纸，内容直接贴着标题栏，
+                            // 18px 会在标题和第一组内容之间留出一条空带。
+                            .pt(px(8.0))
+                            .pb(px(20.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(14.0))
+                            .children(body),
+                    ),
+                ),
+        )
+        .when_some(footer, |this, footer| {
+            this.child(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .border_t_1()
+                    .border_color(palette.line)
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(PAGE_MAX_WIDTH))
+                            .px(px(24.0))
+                            .pt(px(10.0))
+                            .pb(px(10.0))
+                            .child(footer),
+                    ),
+            )
+        })
+        .into_any_element()
+}
+
+fn page_shell_inner(
+    palette: &Palette,
+    head: Option<Div>,
+    body: Vec<AnyElement>,
+    footer: Option<AnyElement>,
+) -> AnyElement {
+    // 整页不再铺底色：材质从窗口壳透出来，内容装在一张浮起的纸里。
+    //
+    // 必须是**纵向** flex：这张纸里装的是「可滚动的正文 + 贴底的页脚」两段。
+    // 早先写成 `.flex()`（横向），页脚会和正文并排放到右侧，同时把正文的
+    // 宽度压成内容宽——整页看着就是"操作栏飞到了右上角、表单只占半屏"。
+    let card = floating_card(palette)
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        // 不能再加 w_full：宽 100% 之外还有左右 paper_gap，会从右边溢出被裁掉。
+        // 外层是纵向 flex，交叉轴默认 stretch，已经会填满可用宽度。
         .child(
             div()
                 .id("page-scroll")
@@ -419,13 +879,13 @@ fn page_shell_inner(
                 ),
         )
         .when_some(footer, |this, footer| {
+            // 页脚留在纸内：它属于这张卡，不是窗口的一条横带。
             this.child(
                 div()
                     .flex_none()
                     .w_full()
                     .flex()
                     .justify_center()
-                    .bg(palette.bar)
                     .border_t_1()
                     .border_color(palette.line)
                     .child(
@@ -438,7 +898,12 @@ fn page_shell_inner(
                             .child(footer),
                     ),
             )
-        })
+        });
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .child(card)
         .into_any_element()
 }
 
@@ -644,7 +1109,11 @@ pub fn check_box(
         } else {
             palette.line_strong
         })
-        .bg(if checked { palette.accent } else { palette.bg })
+        .bg(if checked {
+            palette.accent
+        } else {
+            transparent_black()
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -656,6 +1125,49 @@ pub fn check_box(
         element = element.child(icon(IconName::Check, palette.white, 11.0));
     }
     element.into_any_element()
+}
+
+/// 开关：40×24 的胶囊 + 16 的圆点，对齐 Windows 11 / dmrs。
+///
+/// 设置页用它而不是复选方框：方框是"多选里勾几个"，开关是"这个功能开没开"，
+/// 设置页的行一律是后者。圆点用绝对定位，切换时位置一变就有滑动感。
+pub fn switch_box(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    on: bool,
+    aria: impl Into<SharedString>,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let aria = aria.into();
+    div()
+        .id(id)
+        .role(Role::Switch)
+        .aria_label(aria)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .relative()
+        .w(px(40.0))
+        .h(px(24.0))
+        .flex_none()
+        .rounded(px(999.0))
+        .bg(if on {
+            palette.accent
+        } else {
+            palette.switch_off
+        })
+        .cursor_pointer()
+        .on_click(handler(onclick))
+        .child(
+            div()
+                .absolute()
+                .top(px(4.0))
+                .left(px(if on { 20.0 } else { 4.0 }))
+                .w(px(16.0))
+                .h(px(16.0))
+                .rounded(px(999.0))
+                // 圆点在两种主题下都是白的：深色下轨道是强调色，白点才有对比。
+                .bg(palette.white),
+        )
+        .into_any_element()
 }
 
 /// 仅供整行可点击场景使用的复选方框（本身不接收点击）。
@@ -671,7 +1183,11 @@ pub fn check_box_visual(palette: &Palette, checked: bool, disabled: bool) -> Any
         } else {
             palette.line_strong
         })
-        .bg(if checked { palette.accent } else { palette.bg })
+        .bg(if checked {
+            palette.accent
+        } else {
+            transparent_black()
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -713,7 +1229,7 @@ pub fn check_chip(
         .bg(if checked {
             palette.accent_softer
         } else {
-            palette.bg
+            transparent_black()
         })
         .flex()
         .items_center()
@@ -738,7 +1254,11 @@ pub fn check_chip(
                 } else {
                     palette.line_strong
                 })
-                .bg(if checked { palette.accent } else { palette.bg })
+                .bg(if checked {
+                    palette.accent
+                } else {
+                    transparent_black()
+                })
                 .flex()
                 .items_center()
                 .justify_center()
@@ -859,19 +1379,6 @@ pub fn dropzone(
         .into_any_element()
 }
 
-pub fn panel_title(palette: &Palette, icon_name: IconName, text: impl Into<SharedString>) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .text_size(crate::theme::font_px(12.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(palette.sub)
-        .child(icon(icon_name, palette.muted, 15.0))
-        .child(text.into())
-}
-
-/// 列设置 / 工具栏按钮弹窗共用的行容器。
 pub fn row_list(palette: &Palette) -> Div {
     div()
         .w_full()
@@ -913,12 +1420,36 @@ pub fn fixed_tag(palette: &Palette, text: impl Into<SharedString>) -> AnyElement
         .into_any_element()
 }
 
-/// 设置项卡片。
-pub fn setting_card(palette: &Palette) -> Div {
-    card(palette).px(px(20.0)).py(px(6.0))
+/// 设置分组容器。
+///
+/// 只负责占满正文宽度，不预设排列方向：分组内既有纵向的行列表，也有
+/// 横向的状态卡（图标 + 说明 + 操作），方向交给调用处决定。
+/// 设置页本身是一张净白纸，分组不再叠第二层描边卡。
+pub fn setting_card(_palette: &Palette) -> Div {
+    div().w_full()
+}
+
+/// 设置分组标题：13/600 的暗字，比页面标题小两档。
+///
+/// 页面标题回答"你在哪"，分组标题回答"这一块讲什么"；两级不能同尺寸，
+/// 否则整页只剩一堆同样重的文字块。左侧缩进 20 与分组内行文字对齐——
+/// 设置分组已经平铺在纸上，标题再贴页边会读成页面级标题。
+pub fn section_label(palette: &Palette, title: impl Into<SharedString>) -> AnyElement {
+    div()
+        .pl(px(20.0))
+        .pt(px(2.0))
+        .text_size(crate::theme::font_px(13.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette.sub)
+        .child(title.into())
+        .into_any_element()
 }
 
 /// 带标题 + 描述的开关行。
+///
+/// 排列照 Windows 11 / dmrs：**文字在左、开关在右**。`leading` 收在尾部而不是
+/// 头部——把 18px 的复选方框放在标题前面，会让每行的文字起点参差不齐，
+/// 整列读起来是散的。
 pub fn option_row(
     palette: &Palette,
     last: bool,
@@ -927,18 +1458,19 @@ pub fn option_row(
     description: impl Into<SharedString>,
     tail: Option<AnyElement>,
 ) -> AnyElement {
-    div()
+    let description = description.into();
+    let content = div()
         .flex()
         .items_center()
-        .gap(px(12.0))
+        .gap(px(24.0))
+        .px(px(20.0))
         .py(px(13.0))
-        .when(!last, |this| this.border_b_1().border_color(palette.line))
-        .child(leading)
+        .min_h(px(58.0))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
+                .gap(px(3.0))
                 .flex_1()
                 .min_w_0()
                 .child(
@@ -947,41 +1479,75 @@ pub fn option_row(
                         .text_color(palette.text)
                         .child(title.into()),
                 )
-                .child(
-                    div()
-                        .text_size(crate::theme::font_px(12.0))
-                        .text_color(palette.muted)
-                        .child(description.into()),
-                ),
+                .when(!description.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .text_size(crate::theme::font_px(12.0))
+                            .text_color(palette.muted)
+                            .child(description),
+                    )
+                }),
         )
+        .child(div().flex_shrink_0().child(leading))
         .when_some(tail, |this, tail| {
             this.child(div().flex_shrink_0().child(tail))
+        });
+
+    // 分隔线内缩 20，和文字左边缘对齐；拉满整卡宽会把一张卡读成上下两个格子。
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .child(content)
+        .when(!last, |this| {
+            this.child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line))
         })
         .into_any_element()
 }
 
-/// 设置项卡片中的字段行。
+/// 设置行：左标题+说明，右控件。和 `option_row` 共用尺码。
+pub fn setting_row(
+    palette: &Palette,
+    last: bool,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    control: AnyElement,
+) -> AnyElement {
+    option_row(palette, last, control, title, description, None)
+}
+
+/// 设置项卡片中的字段行：标签在左、控件在右，和 `option_row` 共用一套内距。
 pub fn field_row(
     palette: &Palette,
     last: bool,
     label: impl Into<SharedString>,
     control: AnyElement,
 ) -> AnyElement {
-    div()
+    let content = div()
         .flex()
         .items_center()
-        .gap(px(14.0))
-        .py(px(14.0))
-        .when(!last, |this| this.border_b_1().border_color(palette.line))
+        .gap(px(24.0))
+        .px(px(20.0))
+        .py(px(11.0))
+        .min_h(px(52.0))
         .child(
             div()
-                .w(px(120.0))
+                .w(px(140.0))
                 .flex_none()
                 .text_size(crate::theme::font_px(13.0))
-                .text_color(palette.sub)
+                .text_color(palette.text)
                 .child(label.into()),
         )
-        .child(control)
+        .child(div().flex_1().min_w_0().flex().justify_end().child(control));
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .child(content)
+        .when(!last, |this| {
+            this.child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line))
+        })
         .into_any_element()
 }
 
@@ -1046,7 +1612,8 @@ fn modal_shell_impl(
         card.max_h(px(max_height))
     };
     card.rounded(px(RADIUS_LG))
-        .bg(palette.bg)
+        // 浮层比纸面更实：它盖在内容上，必须挡住下面的东西。
+        .bg(palette.surface_float)
         .border_1()
         .border_color(palette.line)
         .shadow(popup_shadow())
@@ -1160,7 +1727,11 @@ fn modal_shell_impl(
         .into_any_element()
 }
 
-/// 与设置页一致的可滚动内容区。
+/// 设置页右栏：可滚动正文。
+///
+/// **不再自带一张卡**：外层的设置页已经是一整张浮在 Mica 上的纸，这里再套
+/// 一层 `floating_card` 会多出四条 paper_gap，正文被挤成内嵌的小方块。
+/// 现在它只是卡片里的一栏，靠内距和最大宽度控排版。
 pub fn settings_content(
     palette: &Palette,
     title: impl Into<SharedString>,
@@ -1169,38 +1740,27 @@ pub fn settings_content(
     body: AnyElement,
 ) -> AnyElement {
     div()
+        .id("settings-scroll")
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
         .h_full()
-        .bg(palette.page)
+        .overflow_y_scroll()
         .child(
             div()
-                .id("settings-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .w_full()
-                        .px(px(30.0))
-                        .pt(px(20.0))
-                        .pb(px(24.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.0))
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(px(900.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(12.0))
-                                .child(page_head(palette, title, subtitle, trailing))
-                                .child(body),
-                        ),
-                ),
+                .w_full()
+                .max_w(px(800.0))
+                // 窗口拉宽时正文列居中，不会一边倒贴在导航边上
+                .mx_auto()
+                .px(px(28.0))
+                .pt(px(22.0))
+                .pb(px(40.0))
+                .flex()
+                .flex_col()
+                .gap(px(16.0))
+                .child(page_head(palette, title, subtitle, trailing))
+                .child(body),
         )
         .into_any_element()
 }
@@ -1220,46 +1780,41 @@ pub fn settings_content_with_footer(
         .flex_1()
         .min_w_0()
         .h_full()
-        .bg(palette.page)
         .child(
             div()
                 .id("settings-scroll")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .flex()
+                .flex_col()
                 .child(
                     div()
                         .w_full()
-                        .px(px(30.0))
-                        .pt(px(20.0))
+                        .max_w(px(800.0))
+                        .mx_auto()
+                        .px(px(28.0))
+                        .pt(px(22.0))
                         .pb(px(18.0))
                         .flex()
                         .flex_col()
-                        .gap(px(12.0))
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(px(900.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(12.0))
-                                .child(page_head(palette, title, subtitle, trailing))
-                                .child(body),
-                        ),
+                        .gap(px(16.0))
+                        .child(page_head(palette, title, subtitle, trailing))
+                        .child(body),
                 ),
         )
         .child(
             div()
                 .flex_none()
                 .w_full()
-                .bg(palette.bar)
                 .border_t_1()
                 .border_color(palette.line)
                 .child(
                     div()
                         .w_full()
-                        .max_w(px(900.0))
-                        .px(px(30.0))
+                        .max_w(px(800.0))
+                        .mx_auto()
+                        .px(px(28.0))
                         .py(px(12.0))
                         .child(footer),
                 ),

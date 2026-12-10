@@ -2126,18 +2126,20 @@ impl MainView {
                 .into_any_element()
         };
 
-        let clear = design::link_action(
-            "tasks-clear-all",
-            self.localized("全部清除"),
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                for task in &this.tasks {
-                    task.cancel.store(true, Ordering::Relaxed);
-                }
-                this.tasks.clear();
-                cx.notify();
-            }),
-        );
+        let clear = (!self.tasks.is_empty()).then(|| {
+            design::link_action(
+                "tasks-clear-all",
+                self.localized("全部清除"),
+                &palette,
+                cx.listener(|this, _, _, cx| {
+                    for task in &this.tasks {
+                        task.cancel.store(true, Ordering::Relaxed);
+                    }
+                    this.tasks.clear();
+                    cx.notify();
+                }),
+            )
+        });
         let retry_failed = (failed > 0).then(|| {
             design::link_action(
                 "tasks-retry-failed",
@@ -2146,17 +2148,6 @@ impl MainView {
                 cx.listener(|this, _, _, cx| this.retry_failed(cx)),
             )
         });
-        let close = Button::new("tasks-close")
-            .label(self.localized("关闭"))
-            .icon(icon(IconName::X, palette.text, 14.0))
-            .outline()
-            .h(px(30.0))
-            .px(px(12.0))
-            .text_size(crate::theme::font_px(12.5))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.page = Page::Main;
-                cx.notify();
-            }));
 
         let header = div()
             .flex()
@@ -2176,7 +2167,7 @@ impl MainView {
                             .text_color(palette.sub)
                             .child(self.localized("任务在后台执行，不阻塞主窗口")),
                     )
-                    .child(clear)
+                    .when_some(clear, |this, clear| this.child(clear))
                     .when_some(retry_failed, |this, action| this.child(action)),
             )
             .child(
@@ -2186,56 +2177,29 @@ impl MainView {
                     .gap(px(8.0))
                     .child(stat_chip(running, self.localized("运行中"), palette.accent))
                     .child(stat_chip(completed, self.localized("完成"), palette.ok))
-                    .child(stat_chip(failed, self.localized("失败"), palette.bad))
-                    .child(div().ml(px(6.0)).child(close)),
+                    .child(stat_chip(failed, self.localized("失败"), palette.bad)),
             );
 
         let mut list = div().flex().flex_col().gap(px(12.0));
         if tasks.is_empty() {
-            list = list.child(
-                div()
-                    .h(px(300.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(crate::theme::font_px(13.0))
-                    .text_color(palette.muted)
-                    .child(self.localized("拖入或双击压缩包后，任务会出现在这里")),
-            );
+            list = list.child(design::card(&palette).w_full().child(design::empty_state(
+                &palette,
+                IconName::ClipboardList,
+                self.localized("没有后台任务"),
+                self.localized("拖入或双击压缩包后，任务会出现在这里"),
+                240.0,
+            )));
         } else {
             for snapshot in tasks {
                 list = list.child(self.render_task_card(snapshot, cx));
             }
         }
 
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .bg(palette.bg)
-            .child(
-                div()
-                    .id("tasks-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(
-                        div().w_full().flex().justify_center().child(
-                            div()
-                                .w_full()
-                                .max_w(px(design::PAGE_MAX_WIDTH))
-                                .px(px(design::PAGE_PAD_X))
-                                .pt(px(24.0))
-                                .pb(px(28.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(18.0))
-                                .child(header)
-                                .child(list),
-                        ),
-                    ),
-            )
-            .into_any_element()
+        design::page_shell_bare(
+            &palette,
+            vec![header.into_any_element(), list.into_any_element()],
+            None,
+        )
     }
 
     fn render_task_card(&mut self, task: TaskSnapshot, cx: &mut Context<Self>) -> AnyElement {
@@ -2291,33 +2255,34 @@ impl MainView {
         };
 
         let cancel = (task.is_running() && !password_wait).then(|| {
-            Button::new(format!("task-cancel-{id}"))
-                .label(self.localized("取消"))
-                .icon(icon(IconName::Ban, palette.bad, 13.0))
-                .outline()
-                .h(px(28.0))
-                .px(px(10.0))
-                .text_size(crate::theme::font_px(12.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
+            design::action_button(
+                &palette,
+                format!("task-cancel-{id}"),
+                self.localized("取消"),
+                Some(IconName::Ban),
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(move |this, _, _, cx| {
                     let detail = this.localized("正在取消…").to_string();
                     if let Some(task) = this.tasks.iter_mut().find(|task| task.id == id) {
                         task.cancel.store(true, Ordering::Relaxed);
                         task.detail = detail;
                     }
                     cx.notify();
-                }))
+                }),
+            )
         });
         let password = (password_wait && archive_path.is_some()).then(|| {
             let path = archive_path.clone().unwrap_or_default();
             let modal_path = path.clone();
-            Button::new(format!("task-password-{id}"))
-                .label(self.localized("输入密码"))
-                .icon(icon(IconName::Key, palette.accent, 13.0))
-                .outline()
-                .h(px(28.0))
-                .px(px(10.0))
-                .text_size(crate::theme::font_px(12.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
+            design::action_button(
+                &palette,
+                format!("task-password-{id}"),
+                self.localized("输入密码"),
+                Some(IconName::Key),
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(move |this, _, _, cx| {
                     let detail = this.localized("已取消自动试密，等待手动输入").to_string();
                     let message = this.localized("已取消自动尝试密码，请输入密码").to_string();
                     if let Some(task) = this.tasks.iter_mut().find(|task| task.id == id) {
@@ -2332,19 +2297,21 @@ impl MainView {
                         Some(message),
                         cx,
                     );
-                }))
+                }),
+            )
         });
         let retry = (failed && task.has_retry).then(|| {
-            Button::new(format!("task-retry-{id}"))
-                .label(self.localized("重试"))
-                .icon(icon(IconName::RotateCcw, palette.accent, 13.0))
-                .outline()
-                .h(px(28.0))
-                .px(px(10.0))
-                .text_size(crate::theme::font_px(12.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
+            design::action_button(
+                &palette,
+                format!("task-retry-{id}"),
+                self.localized("重试"),
+                Some(IconName::RotateCcw),
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(move |this, _, _, cx| {
                     this.retry_task(id, cx);
-                }))
+                }),
+            )
         });
         let open_target = dest.clone().filter(|dest| dest.exists()).or_else(|| {
             archive_path
@@ -2379,24 +2346,16 @@ impl MainView {
             }),
         );
 
-        div()
+        design::card(&palette)
             .id(format!("task-{id}"))
             .w_full()
-            .rounded(px(12.0))
-            .border_1()
-            .border_color(if failed {
-                palette.bad_soft
-            } else {
-                palette.line
-            })
-            .bg(palette.bg)
-            .shadow_sm()
             .px(px(20.0))
             .py(px(16.0))
             .flex()
             .items_center()
             .gap(px(16.0))
-            .hover(|style| style.border_color(palette.line_strong).shadow_md())
+            .when(failed, |this| this.border_color(palette.bad.opacity(0.45)))
+            .hover(|style| style.border_color(palette.line_strong))
             .child(
                 div()
                     .w(px(42.0))

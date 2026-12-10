@@ -11,26 +11,41 @@ impl MainView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
+        // 二级页面（设置 / 任务中心 / 密码管理器）把标题栏让给「返回 + 页面名」，
+        // 归档工具栏在这一层没有意义；返回后工具栏自然回来。
+        if self.page != Page::Main {
+            return self.render_secondary_page_bar(window, cx);
+        }
         let has_archive = self.archive.is_some();
         let running = self.running_tasks();
         let hidden_buttons = self.settings.general.hidden_toolbar_buttons.clone();
         let show_button = |key: &str| !hidden_buttons.iter().any(|hidden| hidden == key);
-        let toolbar_icon_size = self.settings.view.toolbar_icon_size.clamp(14.0, 24.0);
-        let toolbar_height = self.settings.view.toolbar_height.clamp(40.0, 64.0);
+        // 图标与栏高固定：16px 图标 + 32px 点击区 + 48px 栏高。
+        // 让用户逐像素调这三项，只会让标题栏在每个人机器上长得不一样。
+        let toolbar_icon_size = crate::components::TOOLBAR_ICON_SIZE;
+        let toolbar_height = crate::components::TITLEBAR_HEIGHT;
 
+        // 变体是 `Copy`，在建闭包前算好：闭包不能捕获 `cx`，
+        // 否则后面的 on_click 再借用 `cx` 会和它冲突。
+        let icon_variant = ButtonCustomVariant::new(cx)
+            .color(gpui_kit::Hsla {
+                a: 0.0,
+                ..palette.text
+            })
+            .foreground(palette.text)
+            .hover(palette.hover_strong)
+            .active(palette.hover);
         let icon_button = |id: &'static str, name: IconName, tip: &'static str| {
             let tip = self.localized(tip);
             Button::new(id)
                 .child(icon(name, palette.text, toolbar_icon_size))
-                .ghost()
+                .custom(icon_variant)
                 .small()
                 .w(px(crate::components::ICON_BUTTON_SIZE))
                 .h(px(crate::components::ICON_BUTTON_HEIGHT))
                 .accessibility_label(tip)
                 .tooltip(tip)
         };
-        let separator = || div().w(px(1.0)).h(px(22.0)).bg(palette.line).mx(px(8.0));
-
         let extract = Button::new("top-extract")
             .child(icon(IconName::Download, palette.accent, toolbar_icon_size))
             .small()
@@ -101,7 +116,6 @@ impl MainView {
                     }),
                 ),
             )
-            .child(separator())
             .child(
                 icon_button("top-new", IconName::Plus, "新建压缩包 (Ctrl+N)").on_click(
                     cx.listener(|this, _, window, cx| this.open_new_archive_modal(window, cx)),
@@ -120,7 +134,6 @@ impl MainView {
                         .on_click(cx.listener(|this, _, _, cx| this.add_files_to_archive(cx))),
                 )
             })
-            .child(separator())
             .when(show_button("test"), |this| {
                 this.child(
                     icon_button("top-test", IconName::ShieldCheck, "测试完整性 (Ctrl+T)")
@@ -155,7 +168,6 @@ impl MainView {
                         .on_click(cx.listener(|this, _, _, cx| this.delete_selected_entry(cx))),
                 )
             })
-            .child(separator())
             .child(
                 icon_button("top-settings", IconName::Settings, "设置 (F5)").on_click(cx.listener(
                     |this, _, _, cx| {
@@ -189,26 +201,19 @@ impl MainView {
                     .flex()
                     .items_center()
                     .h_full()
+                    .gap(px(crate::components::WIN_CONTROL_GAP))
                     .child(self.window_control(
                         "win-min",
                         IconName::Minus,
                         WindowControlArea::Min,
                         false,
-                        toolbar_height,
                     ))
-                    .child(self.window_control(
-                        "win-max",
-                        max_icon,
-                        WindowControlArea::Max,
-                        false,
-                        toolbar_height,
-                    ))
+                    .child(self.window_control("win-max", max_icon, WindowControlArea::Max, false))
                     .child(self.window_control(
                         "win-close",
                         IconName::X,
                         WindowControlArea::Close,
                         true,
-                        toolbar_height,
                     ))
                     .into_any_element(),
             )
@@ -222,10 +227,10 @@ impl MainView {
             .gap(px(3.0))
             .h(px(toolbar_height))
             .pl(px(12.0))
-            .pr(px(if self.custom_titlebar { 0.0 } else { 12.0 }))
-            .bg(palette.bar)
-            .border_b_1()
-            .border_color(palette.line)
+            // 自绘标题栏时在 × 后面留 8px：贴到窗口边上，× 的圆角会和窗口圆角
+            // 挤在一起，看着像被切掉一块。
+            .pr(px(if self.custom_titlebar { 8.0 } else { 12.0 }))
+            // 不再有独立底色和下边框：窗口是一个整体，工具栏透出材质。
             .child(left)
             .child(div().flex_1().h_full().when(self.custom_titlebar, |this| {
                 this.window_control_area(WindowControlArea::Drag)
@@ -239,30 +244,139 @@ impl MainView {
             .into_any_element()
     }
 
+    /// 顶栏与功能标题栏共用的中性图标按钮。
+    ///
+    /// 不用 `.ghost()`：gpui-component 的 Ghost 悬停铺的是**整块强调色**，
+    /// 一排图标按下去会整片泛蓝，和 dmrs 的"墨洗"完全不是一回事。
+    pub(crate) fn chrome_icon_button(
+        &self,
+        cx: &mut Context<Self>,
+        id: &'static str,
+        name: IconName,
+        tip: &'static str,
+    ) -> Button {
+        let palette = self.palette;
+        let tip = self.localized(tip);
+        Button::new(id)
+            .child(icon(
+                name,
+                palette.text,
+                crate::components::TOOLBAR_ICON_SIZE,
+            ))
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(gpui_kit::Hsla {
+                        a: 0.0,
+                        ..palette.text
+                    })
+                    .foreground(palette.text)
+                    .hover(palette.hover_strong)
+                    .active(palette.hover),
+            )
+            .small()
+            .w(px(crate::components::ICON_BUTTON_SIZE))
+            .h(px(crate::components::ICON_BUTTON_HEIGHT))
+            .accessibility_label(tip)
+            .tooltip(tip)
+    }
+
+    /// 主窗口的二级页面标题栏：返回 + 页面名。
+    fn render_secondary_page_bar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let palette = self.palette;
+        let max_icon = if window.is_maximized() {
+            IconName::Copy
+        } else {
+            IconName::Square
+        };
+        let controls = self.custom_titlebar.then(|| {
+            div()
+                .flex()
+                .items_center()
+                .h_full()
+                .gap(px(crate::components::WIN_CONTROL_GAP))
+                .child(self.window_control(
+                    "win-min",
+                    IconName::Minus,
+                    WindowControlArea::Min,
+                    false,
+                ))
+                .child(self.window_control("win-max", max_icon, WindowControlArea::Max, false))
+                .child(self.window_control(
+                    "win-close",
+                    IconName::X,
+                    WindowControlArea::Close,
+                    true,
+                ))
+                .into_any_element()
+        });
+
+        div()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .h(px(crate::components::TITLEBAR_HEIGHT))
+            .pl(px(12.0))
+            .pr(px(if self.custom_titlebar { 8.0 } else { 12.0 }))
+            .child(
+                self.chrome_icon_button(cx, "page-back", IconName::ArrowLeft, "返回")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_page(window, cx))),
+            )
+            .child(
+                div()
+                    .px(px(8.0))
+                    .min_w_0()
+                    .truncate()
+                    .text_size(crate::theme::font_px(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.text)
+                    .child(self.page.title(self.language)),
+            )
+            .child(div().flex_1().h_full().when(self.custom_titlebar, |this| {
+                this.window_control_area(WindowControlArea::Drag)
+            }))
+            .child(
+                self.chrome_icon_button(cx, "top-theme", IconName::Contrast, "切换浅色/暗色主题")
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
+            )
+            .when_some(controls, |this, controls| this.child(controls))
+            .into_any_element()
+    }
+
     fn window_control(
         &self,
         id: &'static str,
         icon_name: IconName,
         area: WindowControlArea,
         danger: bool,
-        size: f32,
     ) -> AnyElement {
         let palette = self.palette;
+        let size = crate::components::WIN_CONTROL_SIZE;
         let control = div()
             .id(id)
             .w(px(size))
             .h(px(size))
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .text_color(palette.text)
+            .rounded(px(8.0))
+            // 窗口按钮是背景，不该和工具栏图标抢注意力，所以常态压到 `sub`。
+            .text_color(palette.sub)
             .when(danger, |this| {
-                this.hover(|style| style.bg(palette.bad).text_color(palette.white))
+                // 关闭悬停整块铺红，图标转深色（暗色下 white 会糊在浅红上，
+                // 所以用 accent_text 这一档"在强调色之上的字色"）。
+                this.hover(|style| style.bg(palette.bad).text_color(palette.accent_text))
             })
-            .when(!danger, |this| this.hover(|style| style.bg(palette.hover)))
+            .when(!danger, |this| {
+                this.hover(|style| style.bg(palette.hover_strong))
+            })
             .window_control_area(area)
-            .child(Icon::new(icon_name).size(px((size * 0.45).clamp(14.0, 16.0))));
+            .child(Icon::new(icon_name).size(px(crate::components::TOOLBAR_ICON_SIZE)));
 
         #[cfg(not(target_os = "windows"))]
         let control = control.on_click(move |_, window, _| match area {
@@ -275,79 +389,112 @@ impl MainView {
     }
 
     /// 独立功能窗口的自绘标题栏（仅在“使用自定义标题栏”开启时渲染）。
+    ///
+    /// 页签和页面级动作直接放进标题栏：窗口本身只有一个工作区，
+    /// 页内再起一行大页签会把标题栏和内容割成两层。
     pub(crate) fn render_feature_titlebar(
         &mut self,
         feature: FeatureWindow,
         window: &Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
+        let language = self.language;
         let max_icon = if window.is_maximized() {
             IconName::Copy
         } else {
             IconName::Square
         };
-        div()
+        let tabs = match feature {
+            FeatureWindow::Crypt => Some(self.crypt_tabs_bar(cx)),
+            FeatureWindow::Signature => Some(self.signature_tabs_bar(cx)),
+            _ => None,
+        };
+        let has_tabs = tabs.is_some();
+        let actions = match feature {
+            FeatureWindow::Signature => self.signature_titlebar_actions(cx),
+            _ => Vec::new(),
+        };
+
+        let title_block = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .min_w_0()
+            .h_full()
+            .window_control_area(WindowControlArea::Drag)
+            .when(!has_tabs, |this| this.flex_1())
+            .child(icon(
+                feature.icon(),
+                palette.accent,
+                crate::theme::TITLEBAR_ICON_SIZE,
+            ))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(crate::theme::font_px(crate::theme::TITLEBAR_FONT_SIZE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.text)
+                    .child(feature.title_for(language)),
+            );
+
+        let mut bar = div()
             .flex()
             .items_center()
             .h(px(crate::theme::TITLEBAR_HEIGHT))
             .pl(px(12.0))
-            .pr(px(0.0))
-            .bg(palette.bar)
-            .border_b_1()
-            .border_color(palette.line)
-            .child(
+            .pr(px(8.0))
+            .gap(px(2.0));
+        if has_tabs {
+            bar = bar
+                .child(div().flex_none().child(title_block))
+                .child(div().ml(px(10.0)).child(tabs.unwrap()))
+                .child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .window_control_area(WindowControlArea::Drag),
+                );
+        } else {
+            bar = bar.child(div().flex().flex_1().h_full().child(title_block));
+        }
+        if !actions.is_empty() {
+            bar = bar.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(icon(
-                        feature.icon(),
-                        palette.accent,
-                        crate::theme::TITLEBAR_ICON_SIZE,
-                    ))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(crate::theme::font_px(crate::theme::TITLEBAR_FONT_SIZE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.text)
-                            .child(feature.title_for(self.language)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h_full()
-                    .child(self.window_control(
-                        "feature-win-min",
-                        IconName::Minus,
-                        WindowControlArea::Min,
-                        false,
-                        crate::theme::TITLEBAR_HEIGHT,
-                    ))
-                    .child(self.window_control(
-                        "feature-win-max",
-                        max_icon,
-                        WindowControlArea::Max,
-                        false,
-                        crate::theme::TITLEBAR_HEIGHT,
-                    ))
-                    .child(self.window_control(
-                        "feature-win-close",
-                        IconName::X,
-                        WindowControlArea::Close,
-                        true,
-                        crate::theme::TITLEBAR_HEIGHT,
-                    )),
-            )
-            .into_any_element()
+                    .gap(px(2.0))
+                    .ml(px(6.0))
+                    .children(actions),
+            );
+        }
+        bar.child(
+            div()
+                .flex()
+                .items_center()
+                .h_full()
+                .gap(px(crate::components::WIN_CONTROL_GAP))
+                .child(self.window_control(
+                    "feature-win-min",
+                    IconName::Minus,
+                    WindowControlArea::Min,
+                    false,
+                ))
+                .child(self.window_control(
+                    "feature-win-max",
+                    max_icon,
+                    WindowControlArea::Max,
+                    false,
+                ))
+                .child(self.window_control(
+                    "feature-win-close",
+                    IconName::X,
+                    WindowControlArea::Close,
+                    true,
+                )),
+        )
+        .into_any_element()
     }
 
     pub(crate) fn render_address_bar(
@@ -425,12 +572,12 @@ impl MainView {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .h(px(48.0))
+            // 40 高：30 的地址栏控件上下各留 5。原先 48 让标题栏和地址栏
+            // 之间空出 9px，读起来像多了一条横带。
+            .h(px(40.0))
             .px(px(10.0))
             .font_family(crate::theme::ui_font_family())
-            .bg(palette.bg)
-            .border_b_1()
-            .border_color(palette.line)
+            // 地址栏沉进窗口壳，不再有独立底色与下边框。
             .child(
                 Button::new("addr-up")
                     .child(icon(IconName::ArrowUpToLine, palette.sub, 18.0))
@@ -480,7 +627,6 @@ impl MainView {
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
-                    .child(self.render_file_toolbar(window, cx))
                     // 竖向滚动条挂在横向滚动容器外面：列宽超出窗口时它仍然
                     // 贴在可视区右边缘，不会跟着表格被推到屏幕外。
                     .child(
@@ -547,7 +693,6 @@ impl MainView {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .child(self.render_file_toolbar(window, cx))
                 .child(self.render_icon_grid(window, cx))
                 .child(self.render_comment_panel(cx))
                 .into_any_element(),
@@ -558,9 +703,29 @@ impl MainView {
             .min_h_0()
             .w_full()
             .min_w_0()
-            .child(self.render_tree_panel(cx))
-            .child(center)
-            .child(self.render_preview_panel(cx))
+            // 三栏内容是一张贴着标题栏的纸：左右和下留 paper_gap，顶部不留缝。
+            .child(
+                design::floating_card(&palette)
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .min_w_0()
+                    // 卡头横跨整张纸：面板开关、关闭、对象数和视图切换都是
+                    // 整卡的全局动作，不该只压在文件列表这一列上方。
+                    .child(self.render_file_toolbar(window, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .child(self.render_tree_panel(cx))
+                            .child(center)
+                            .child(self.render_preview_panel(cx)),
+                    ),
+            )
             .into_any_element()
     }
 }

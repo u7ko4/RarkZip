@@ -15,7 +15,8 @@ impl MainView {
             .as_ref()
             .is_some_and(|archive| archive.info.format == crate::app::ArchiveFormat::Zip);
         let has_selection = self.selected.is_some();
-        let toolbar_height = self.settings.view.toolbar_height.clamp(40.0, 64.0);
+        // 标题栏高度是固定常量，菜单贴着它下面展开。
+        let toolbar_height = crate::components::TITLEBAR_HEIGHT;
         let menu_top = toolbar_height + 4.0;
         let toggle_top = ((toolbar_height - crate::components::ICON_BUTTON_HEIGHT) / 2.0).max(0.0);
         let max_height = (window.viewport_size().height.as_f32() - menu_top - 8.0).max(200.0);
@@ -377,7 +378,7 @@ impl MainView {
                     .overflow_y_scroll()
                     .p(px(6.0))
                     .rounded(px(crate::theme::RADIUS_OVERLAY))
-                    .bg(palette.bg)
+                    .bg(palette.surface_float)
                     .border_1()
                     .border_color(palette.line)
                     .shadow_lg()
@@ -425,7 +426,7 @@ impl MainView {
             .overflow_y_scroll()
             .p(px(6.0))
             .rounded(px(crate::theme::RADIUS_OVERLAY))
-            .bg(palette.bg)
+            .bg(palette.surface_float)
             .border_1()
             .border_color(palette.line)
             .shadow_lg()

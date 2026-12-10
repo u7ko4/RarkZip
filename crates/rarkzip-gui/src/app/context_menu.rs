@@ -317,9 +317,10 @@ impl MainView {
                     .w(px(width))
                     .max_h(px((viewport.height.as_f32() - 16.0).max(120.0)))
                     .overflow_y_scroll()
-                    .p(px(5.0))
+                    .p(px(4.0))
                     .rounded(px(crate::theme::RADIUS_OVERLAY))
-                    .bg(palette.bg)
+                    // 菜单是浮层：底要接近不透明，否则底下的文件列表会透上来变成"能认出来的字"。
+                    .bg(palette.surface_float)
                     .border_1()
                     .border_color(palette.line_strong)
                     .shadow_lg()
@@ -359,8 +360,9 @@ impl MainView {
             .role(Role::Button)
             .aria_label(label)
             .h(px(30.0))
-            .px(px(9.0))
-            .rounded(px(crate::theme::RADIUS_CONTROL))
+            .mx(px(4.0))
+            .px(px(8.0))
+            .rounded(px(8.0))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -368,7 +370,10 @@ impl MainView {
             .when(enabled, |this| {
                 this.cursor_pointer()
                     .text_color(palette.text)
-                    .hover(|style| style.bg(palette.accent_soft).text_color(palette.accent))
+                    // 高亮走中性灰，不改字色：铺一层强调色会让菜单看起来"已经选定了"。
+                    .hover(|style| style.bg(palette.hover))
+                    // 按下稍深一档，才有"点下去过"的反馈。
+                    .active(|style| style.bg(palette.hover_strong))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.archive_menu = None;
                         action(this, window, cx);

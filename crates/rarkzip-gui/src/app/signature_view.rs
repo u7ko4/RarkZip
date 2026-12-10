@@ -2,9 +2,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, Utc};
 use crossbeam_channel::{unbounded, Receiver, Sender};
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::prelude::*;
@@ -618,8 +616,6 @@ impl MainView {
             return self.render_signature_sign_page(window, cx);
         }
         let keys = state.keyring.keys();
-        let secret_count = state.secret_keyring.len();
-        let warnings = state.keyring.warnings().to_vec();
         let signature = state.signature.clone();
         let data = state.data.clone();
         let clearsigned = state.clearsigned;
@@ -628,126 +624,81 @@ impl MainView {
         let error = state.error.clone();
         let key_error = state.key_error.clone();
         let status = state.status.clone();
+        let warnings = state.keyring.warnings().to_vec();
         let incomplete = signature.is_none() || (!clearsigned && data.is_none());
 
-        let key_list = if keys.is_empty() {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .p(px(12.0))
-                .rounded(px(10.0))
-                .bg(palette.panel)
-                .child(icon(IconName::KeyRound, palette.muted, 18.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(theme::body())
-                                .text_color(palette.sub)
-                                .child(tr(language, "尚未导入公钥")),
-                        )
-                        .child(
-                            div()
-                                .text_size(theme::caption())
-                                .text_color(palette.muted)
-                                .child(tr(
-                                    language,
-                                    "导入签名者的公钥（.asc / .gpg）后即可离线校验。",
-                                )),
-                        ),
-                )
-                .into_any_element()
-        } else {
-            let mut list = div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .max_h(px(152.0))
-                .overflow_y_scrollbar();
-            for key in &keys {
-                list = list.child(render_key_row(key, &palette, language, cx));
-            }
-            list.into_any_element()
-        };
-
-        let keyring_card = design::card(&palette)
-            .p(px(16.0))
+        let mut key_card = design::card(&palette)
+            .w_full()
             .flex()
             .flex_col()
-            .gap(px(10.0))
-            .child(
+            .overflow_hidden();
+        if keys.is_empty() {
+            key_card = key_card.child(design::empty_state(
+                &palette,
+                IconName::KeyRound,
+                tr(language, "尚未导入公钥"),
+                tr(language, "导入签名者的公钥（.asc / .gpg）后即可离线校验"),
+                110.0,
+            ));
+        } else {
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    key_card = key_card.child(design::row_separator(&palette));
+                }
+                key_card = key_card.child(render_key_row(key, &palette, language, cx));
+            }
+        }
+        if let Some(error) = &key_error {
+            key_card = key_card.child(design::row_separator(&palette));
+            key_card = key_card.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(design::panel_title(
-                                &palette,
-                                IconName::KeyRound,
-                                tr(language, "本地公钥环"),
-                            ))
-                            .child(design::pill(
-                                &palette,
-                                format!("{}", keys.len()),
-                                design::TagTone::Neutral,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                Button::new("signature-open-key-dir")
-                                    .label(tr(language, "打开目录"))
-                                    .ghost()
-                                    .h(px(30.0))
-                                    .px(px(10.0))
-                                    .text_size(theme::caption())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.signature_open_key_dir(cx);
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .debug_selector(|| "signature-import-key".to_string())
-                                    .child(
-                                        Button::new("signature-import-key")
-                                            .label(tr(language, "导入公钥…"))
-                                            .outline()
-                                            .h(px(30.0))
-                                            .px(px(12.0))
-                                            .text_size(theme::caption())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.signature_import_key(window, cx);
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
-            .child(key_list)
-            .when_some(key_error, |card, error| {
-                card.child(design::info_note(&palette, error))
-            })
-            .when(!warnings.is_empty(), |card| {
-                card.child(
-                    div()
-                        .text_size(theme::caption())
-                        .text_color(palette.warn)
-                        .child(warnings.join("；")),
-                )
-            });
+                    .px(px(20.0))
+                    .py(px(10.0))
+                    .child(design::info_note(&palette, error.clone())),
+            );
+        }
+        if !warnings.is_empty() {
+            key_card = key_card.child(design::row_separator(&palette));
+            key_card = key_card.child(
+                div()
+                    .px(px(20.0))
+                    .py(px(10.0))
+                    .text_size(theme::caption())
+                    .text_color(palette.warn)
+                    .child(warnings.join("；")),
+            );
+        }
+        let key_section = design::section(
+            &palette,
+            format!("{} ({})", tr(language, "本地公钥环"), keys.len()),
+            tr(language, "公钥可自由分发；校验只在本机完成"),
+            Some(design::action_button(
+                &palette,
+                "signature-import-key",
+                tr(language, "导入公钥…"),
+                Some(IconName::Upload),
+                design::ActionTone::Secondary,
+                false,
+                cx.listener(|this, _, window, cx| {
+                    this.signature_import_key(window, cx);
+                }),
+            )),
+            key_card.into_any_element(),
+        );
+
+        let pick_area = |body: AnyElement| {
+            design::card(&palette)
+                .w_full()
+                .min_h(px(120.0))
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .child(body)
+                .into_any_element()
+        };
 
         let signature_body = if let Some(path) = &signature {
-            selected_file_row(
+            pick_area(selected_file_row(
                 path,
                 IconName::Signature,
                 &palette,
@@ -766,7 +717,7 @@ impl MainView {
                     }
                     cx.notify();
                 }),
-            )
+            ))
         } else {
             design::dropzone(
                 &palette,
@@ -774,93 +725,60 @@ impl MainView {
                 28.0,
                 tr(language, "选择或拖入签名文件"),
                 tr(language, "支持 .sig / .asc / .gpg 与明文签名"),
-                vec![div()
-                    .debug_selector(|| "signature-pick-signature".to_string())
-                    .child(
-                        Button::new("signature-pick-signature")
-                            .label(tr(language, "选择签名…"))
-                            .outline()
-                            .h(px(30.0))
-                            .px(px(12.0))
-                            .text_size(theme::caption())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.signature_pick_signature(window, cx);
-                            })),
-                    )
-                    .into_any_element()],
-                110.0,
+                vec![design::action_button(
+                    &palette,
+                    "signature-pick-signature",
+                    tr(language, "选择签名…"),
+                    None,
+                    design::ActionTone::Secondary,
+                    false,
+                    cx.listener(|this, _, window, cx| {
+                        this.signature_pick_signature(window, cx);
+                    }),
+                )],
+                120.0,
             )
         };
-
-        let signature_card = design::card(&palette)
-            .p(px(16.0))
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(design::panel_title(
-                        &palette,
-                        IconName::Signature,
-                        tr(language, "签名文件"),
-                    ))
-                    .when(clearsigned, |row| {
-                        row.child(design::pill(
-                            &palette,
-                            tr(language, "明文签名"),
-                            design::TagTone::Ok,
-                        ))
-                    }),
-            )
-            .child(signature_body)
-            .when(clearsigned, |card| {
-                card.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .text_size(theme::caption())
-                        .text_color(palette.ok)
-                        .child(icon(IconName::FileCheck, palette.ok, 15.0))
-                        .child(tr(language, "签名与文本在同一文件中，无需原始文件")),
-                )
-            });
+        let signature_section = design::section(
+            &palette,
+            tr(language, "签名文件"),
+            tr(language, "分离签名（.sig）或明文签名（.asc）"),
+            None,
+            signature_body,
+        );
 
         let data_body = if clearsigned {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .p(px(12.0))
-                .rounded(px(10.0))
-                .bg(palette.ok_soft)
-                .child(icon(IconName::FileCheck, palette.ok, 20.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(theme::body())
-                                .text_color(palette.text)
-                                .child(tr(language, "明文签名")),
-                        )
-                        .child(
-                            div()
-                                .text_size(theme::caption())
-                                .text_color(palette.sub)
-                                .child(tr(language, "签名与文本在同一文件中，无需原始文件")),
-                        ),
-                )
-                .into_any_element()
+            pick_area(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .px(px(20.0))
+                    .child(icon(IconName::FileCheck, palette.ok, 20.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(theme::body())
+                                    .text_color(palette.text)
+                                    .child(tr(language, "明文签名")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(theme::caption())
+                                    .text_color(palette.sub)
+                                    .child(tr(language, "签名与文本在同一文件中，无需原始文件")),
+                            ),
+                    )
+                    .into_any_element(),
+            )
         } else if let Some(path) = &data {
-            selected_file_row(
+            pick_area(selected_file_row(
                 path,
                 IconName::FileText,
                 &palette,
@@ -877,7 +795,7 @@ impl MainView {
                     }
                     cx.notify();
                 }),
-            )
+            ))
         } else {
             design::dropzone(
                 &palette,
@@ -885,111 +803,88 @@ impl MainView {
                 28.0,
                 tr(language, "选择或拖入原始文件"),
                 tr(language, "分离签名需要原始文件；明文签名可留空"),
-                vec![div()
-                    .debug_selector(|| "signature-pick-data".to_string())
-                    .child(
-                        Button::new("signature-pick-data")
-                            .label(tr(language, "选择文件…"))
-                            .outline()
-                            .h(px(30.0))
-                            .px(px(12.0))
-                            .text_size(theme::caption())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.signature_pick_data(window, cx);
-                            })),
-                    )
-                    .into_any_element()],
-                110.0,
+                vec![design::action_button(
+                    &palette,
+                    "signature-pick-data",
+                    tr(language, "选择文件…"),
+                    None,
+                    design::ActionTone::Secondary,
+                    false,
+                    cx.listener(|this, _, window, cx| {
+                        this.signature_pick_data(window, cx);
+                    }),
+                )],
+                120.0,
             )
         };
-
-        let data_card = design::card(&palette)
-            .p(px(16.0))
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(10.0))
-            .child(design::panel_title(
-                &palette,
-                IconName::FileText,
-                tr(language, "被签名文件"),
-            ))
-            .child(data_body);
+        let data_section = design::section(
+            &palette,
+            tr(language, "被签名文件"),
+            tr(language, "分离签名需要；明文签名会忽略此项"),
+            None,
+            data_body,
+        );
 
         let selection_row = div()
+            .w_full()
             .flex()
-            .gap(px(14.0))
-            .child(signature_card)
-            .child(data_card);
+            .items_stretch()
+            .gap(px(16.0))
+            .child(div().flex_1().min_w_0().child(signature_section))
+            .child(div().flex_1().min_w_0().child(data_section));
 
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .debug_selector(|| "signature-verify".to_string())
-                    .child(
-                        Button::new("signature-verify")
-                            .label(tr(language, "校验签名"))
-                            .icon(icon(IconName::ShieldCheck, palette.accent_text, 15.0))
-                            .primary()
-                            .disabled(running || incomplete)
-                            .h(px(components::CONTROL_HEIGHT))
-                            .px(px(20.0))
-                            .text_size(theme::body())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_signature_verify(cx);
-                            })),
-                    ),
-            )
-            .child(
-                Button::new("signature-clear")
-                    .label(tr(language, "清空"))
-                    .ghost()
-                    .disabled(running)
-                    .h(px(components::CONTROL_HEIGHT))
-                    .px(px(14.0))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.signature_clear(cx);
-                    })),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_size(theme::caption())
-                    .text_color(if incomplete {
-                        palette.muted
-                    } else {
-                        palette.sub
-                    })
-                    .child(if incomplete {
-                        tr(language, "请选择签名文件和原始文件").to_string()
-                    } else {
-                        status
-                    }),
-            );
-
-        let result_card = render_result_card(&palette, language, running, &report, &error);
-
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(keyring_card)
-            .child(selection_row)
-            .child(actions)
-            .child(result_card);
-
-        let header = self.render_signature_header(
+        let result_section = design::section(
             &palette,
-            language,
-            SignatureTab::Verify,
-            keys.len(),
-            secret_count,
-            cx,
+            tr(language, "校验结果"),
+            tr(language, "签名状态、签名者与指纹"),
+            None,
+            render_result_card(&palette, language, running, &report, &error),
         );
+
+        let mut body = Vec::new();
+        if !self.custom_titlebar {
+            body.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(self.signature_tabs_bar(cx))
+                    .into_any_element(),
+            );
+        }
+        body.push(key_section);
+        body.push(selection_row.into_any_element());
+        body.push(result_section);
+
+        let leading = div().flex().items_center().gap(px(8.0)).child(
+            div()
+                .flex_none()
+                .text_size(theme::caption())
+                .text_color(if report.is_some() {
+                    palette.sub
+                } else if incomplete {
+                    palette.muted
+                } else {
+                    palette.sub
+                })
+                .child(if incomplete {
+                    tr(language, "请选择签名文件和原始文件").to_string()
+                } else {
+                    status
+                }),
+        );
+        let verify = div()
+            .debug_selector(|| "signature-verify".to_string())
+            .child(design::action_button(
+                &palette,
+                "signature-verify",
+                tr(language, "校验签名"),
+                Some(IconName::ShieldCheck),
+                design::ActionTone::Primary,
+                running || incomplete,
+                cx.listener(|this, _, _, cx| {
+                    this.start_signature_verify(cx);
+                }),
+            ));
 
         div()
             .id("signature-root")
@@ -997,101 +892,51 @@ impl MainView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(palette.bg)
             .text_color(palette.text)
             .font_family(theme::ui_font_family())
-            .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(div().px(px(20.0)).pb(px(20.0)).child(body)),
-            )
-            .into_any_element()
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_signature_header(
-        &self,
-        palette: &Palette,
-        language: Language,
-        tab: SignatureTab,
-        public_count: usize,
-        secret_count: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let tabs = div()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(self.signature_tab_button(
-                "signature-tab-verify",
-                IconName::ShieldCheck,
-                tr(language, "校验"),
-                tab == SignatureTab::Verify,
-                SignatureTab::Verify,
-                cx,
+            .child(design::tool_shell(
+                &palette,
+                body,
+                Some(design::footer_row(
+                    leading.into_any_element(),
+                    vec![verify.into_any_element()],
+                )),
             ))
-            .child(self.signature_tab_button(
-                "signature-tab-sign",
-                IconName::Signature,
-                tr(language, "签名"),
-                tab == SignatureTab::Sign,
-                SignatureTab::Sign,
-                cx,
-            ));
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .pt(px(16.0))
-            .px(px(20.0))
-            .pb(px(12.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .w(px(38.0))
-                            .h(px(38.0))
-                            .rounded(px(10.0))
-                            .bg(palette.accent_soft)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon(IconName::Signature, palette.accent, 20.0)),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::font_px(17.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr(language, "GnuPG 签名工具")),
-                    ),
-            )
-            .child(tabs)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(design::pill(
-                        palette,
-                        format!("{} {}", tr(language, "公钥"), public_count),
-                        design::TagTone::Neutral,
-                    ))
-                    .child(design::pill(
-                        palette,
-                        format!("{} {}", tr(language, "私钥"), secret_count),
-                        design::TagTone::Neutral,
-                    )),
-            )
             .into_any_element()
     }
 
-    fn signature_tab_button(
+    /// 页签条：默认嵌在自绘标题栏里，关闭自绘标题栏时回退到页内。
+    pub(crate) fn signature_tabs_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = self.palette;
+        let tab = self
+            .signature_state
+            .as_ref()
+            .map(|state| state.tab)
+            .unwrap_or(SignatureTab::Verify);
+        design::segmented_bar(
+            &palette,
+            vec![
+                self.signature_tab_item(
+                    "signature-tab-verify",
+                    IconName::ShieldCheck,
+                    "校验",
+                    tab == SignatureTab::Verify,
+                    SignatureTab::Verify,
+                    cx,
+                ),
+                self.signature_tab_item(
+                    "signature-tab-sign",
+                    IconName::Signature,
+                    "签名",
+                    tab == SignatureTab::Sign,
+                    SignatureTab::Sign,
+                    cx,
+                ),
+            ],
+        )
+    }
+
+    fn signature_tab_item(
         &self,
         id: &'static str,
         icon_name: IconName,
@@ -1100,56 +945,53 @@ impl MainView {
         tab: SignatureTab,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.palette;
-        div()
-            .id(id)
-            .debug_selector(move || id.to_string())
-            .role(Role::Button)
-            .aria_label(label)
-            .flex()
-            .items_center()
-            .gap(px(7.0))
-            .h(px(34.0))
-            .px(px(14.0))
-            .rounded(px(99.0))
-            .cursor_pointer()
-            .bg(if selected {
-                palette.accent_soft
-            } else {
-                palette.panel
-            })
-            .text_color(if selected {
-                palette.accent
-            } else {
-                palette.sub
-            })
-            .hover(|style| style.bg(palette.accent_softer))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(state) = &mut this.signature_state {
-                    state.tab = tab;
-                }
-                cx.notify();
-            }))
-            .child(icon(
-                icon_name,
-                if selected {
-                    palette.accent
-                } else {
-                    palette.sub
-                },
-                15.0,
-            ))
-            .child(
-                div()
-                    .text_size(theme::body())
-                    .font_weight(if selected {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .child(label),
+        design::segment_item(
+            &self.palette,
+            id,
+            tr(self.language, label),
+            Some(icon_name),
+            selected,
+        )
+        .debug_selector(move || id.to_string())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(state) = &mut this.signature_state {
+                state.tab = tab;
+            }
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+
+    /// 标题栏右侧的页面级动作：打开密钥目录、清空当前页。
+    pub(crate) fn signature_titlebar_actions(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let (tab, running) = self
+            .signature_state
+            .as_ref()
+            .map(|state| (state.tab, state.running || state.sign_running))
+            .unwrap_or((SignatureTab::Verify, false));
+        let open = self
+            .chrome_icon_button(
+                cx,
+                "signature-open-key-dir",
+                IconName::FolderOpen,
+                "打开密钥目录",
             )
-            .into_any_element()
+            .on_click(cx.listener(|this, _, _, cx| this.signature_open_key_dir(cx)));
+        let clear = self
+            .chrome_icon_button(cx, "signature-titlebar-clear", IconName::Eraser, "清空")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if tab == SignatureTab::Sign {
+                    this.signature_sign_clear(cx);
+                } else {
+                    this.signature_clear(cx);
+                }
+            }));
+        let clear = if running {
+            clear.disabled(true).opacity(0.5).into_any_element()
+        } else {
+            clear.into_any_element()
+        };
+        vec![open.into_any_element(), clear]
     }
 
     fn render_signature_sign_page(
@@ -1164,8 +1006,6 @@ impl MainView {
         };
         let keys = state.secret_keyring.keys();
         let warnings = state.secret_keyring.warnings().to_vec();
-        let public_count = state.keyring.len();
-        let secret_count = keys.len();
         let signing_key_label = state.selected_signing_key_label();
         let sign_file = state.sign_file.clone();
         let sign_output = state.sign_output.clone();
@@ -1179,123 +1019,93 @@ impl MainView {
         let incomplete =
             sign_file.is_none() || sign_output.is_none() || signing_key_label.is_none();
 
-        let key_list = if keys.is_empty() {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .p(px(12.0))
-                .rounded(px(10.0))
-                .bg(palette.panel)
-                .child(icon(IconName::LockKeyhole, palette.muted, 18.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(theme::body())
-                                .text_color(palette.sub)
-                                .child(tr(language, "尚未导入私钥")),
-                        )
-                        .child(
-                            div()
-                                .text_size(theme::caption())
-                                .text_color(palette.muted)
-                                .child(tr(language, "仅支持带口令的 OpenPGP 私钥。")),
-                        ),
-                )
-                .into_any_element()
-        } else {
-            let mut list = div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .max_h(px(152.0))
-                .overflow_y_scrollbar();
-            for key in &keys {
-                list = list.child(render_secret_key_row(key, &palette, language, cx));
-            }
-            list.into_any_element()
-        };
-
-        let secret_keyring_card = design::card(&palette)
-            .p(px(16.0))
+        let mut key_card = design::card(&palette)
+            .w_full()
             .flex()
             .flex_col()
-            .gap(px(10.0))
-            .child(
+            .overflow_hidden();
+        if keys.is_empty() {
+            key_card = key_card.child(design::empty_state(
+                &palette,
+                IconName::LockKeyhole,
+                tr(language, "尚未导入私钥"),
+                tr(language, "仅支持带口令的 OpenPGP 私钥"),
+                110.0,
+            ));
+        } else {
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    key_card = key_card.child(design::row_separator(&palette));
+                }
+                key_card = key_card.child(render_secret_key_row(key, &palette, language, cx));
+            }
+        }
+        if let Some(error) = &secret_key_error {
+            key_card = key_card.child(design::row_separator(&palette));
+            key_card = key_card.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(design::panel_title(
-                                &palette,
-                                IconName::LockKeyhole,
-                                tr(language, "签名私钥"),
-                            ))
-                            .child(design::pill(
-                                &palette,
-                                format!("{}", keys.len()),
-                                design::TagTone::Neutral,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "signature-secret-import".to_string())
-                            .child(
-                                Button::new("signature-secret-import")
-                                    .label(tr(language, "导入私钥…"))
-                                    .outline()
-                                    .h(px(30.0))
-                                    .px(px(12.0))
-                                    .text_size(theme::caption())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.signature_import_secret_key(window, cx);
-                                    })),
-                            ),
-                    ),
-            )
-            .child(key_list)
-            .when_some(secret_key_error, |card, error| {
-                card.child(design::info_note(&palette, error))
-            })
-            .when(!warnings.is_empty(), |card| {
-                card.child(
-                    div()
-                        .text_size(theme::caption())
-                        .text_color(palette.warn)
-                        .child(warnings.join("；")),
-                )
-            });
+                    .px(px(20.0))
+                    .py(px(10.0))
+                    .child(design::info_note(&palette, error.clone())),
+            );
+        }
+        if !warnings.is_empty() {
+            key_card = key_card.child(design::row_separator(&palette));
+            key_card = key_card.child(
+                div()
+                    .px(px(20.0))
+                    .py(px(10.0))
+                    .text_size(theme::caption())
+                    .text_color(palette.warn)
+                    .child(warnings.join("；")),
+            );
+        }
+        let key_section = design::section(
+            &palette,
+            format!("{} ({})", tr(language, "签名私钥"), keys.len()),
+            tr(language, "私钥只在本机读取，不会上传"),
+            Some(design::action_button(
+                &palette,
+                "signature-secret-import",
+                tr(language, "导入私钥…"),
+                Some(IconName::Upload),
+                design::ActionTone::Secondary,
+                sign_running,
+                cx.listener(|this, _, window, cx| {
+                    this.signature_import_secret_key(window, cx);
+                }),
+            )),
+            key_card.into_any_element(),
+        );
 
         let sign_file_body = if let Some(path) = &sign_file {
-            selected_file_row(
-                path,
-                IconName::FileText,
-                &palette,
-                language,
-                IconName::RefreshCw,
-                cx.listener(|this, _, window, cx| {
-                    this.signature_pick_sign_file(window, cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    if let Some(state) = &mut this.signature_state {
-                        state.sign_file = None;
-                        state.sign_output = None;
-                        state.sign_output_custom = false;
-                        state.sign_report = None;
-                        state.sign_error = None;
-                    }
-                    cx.notify();
-                }),
-            )
+            design::card(&palette)
+                .w_full()
+                .min_h(px(150.0))
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .child(selected_file_row(
+                    path,
+                    IconName::FileText,
+                    &palette,
+                    language,
+                    IconName::RefreshCw,
+                    cx.listener(|this, _, window, cx| {
+                        this.signature_pick_sign_file(window, cx);
+                    }),
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(state) = &mut this.signature_state {
+                            state.sign_file = None;
+                            state.sign_output = None;
+                            state.sign_output_custom = false;
+                            state.sign_report = None;
+                            state.sign_error = None;
+                        }
+                        cx.notify();
+                    }),
+                ))
+                .into_any_element()
         } else {
             design::dropzone(
                 &palette,
@@ -1303,130 +1113,124 @@ impl MainView {
                 28.0,
                 tr(language, "选择或拖入要签名的文件"),
                 tr(language, "支持任意文件类型"),
-                vec![div()
-                    .debug_selector(|| "signature-pick-sign-file".to_string())
-                    .child(
-                        Button::new("signature-pick-sign-file")
-                            .label(tr(language, "选择文件…"))
-                            .outline()
-                            .h(px(30.0))
-                            .px(px(12.0))
-                            .text_size(theme::caption())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.signature_pick_sign_file(window, cx);
-                            })),
-                    )
-                    .into_any_element()],
-                130.0,
+                vec![design::action_button(
+                    &palette,
+                    "signature-pick-sign-file",
+                    tr(language, "选择文件…"),
+                    None,
+                    design::ActionTone::Secondary,
+                    false,
+                    cx.listener(|this, _, window, cx| {
+                        this.signature_pick_sign_file(window, cx);
+                    }),
+                )],
+                170.0,
             )
         };
 
-        let sign_file_card = design::card(&palette)
-            .p(px(16.0))
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(10.0))
-            .child(design::panel_title(
-                &palette,
-                IconName::FileText,
-                tr(language, "要签名的文件"),
-            ))
-            .child(sign_file_body)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .pt(px(2.0))
-                    .text_size(theme::caption())
-                    .text_color(palette.muted)
-                    .child(icon(IconName::Info, palette.muted, 14.0))
-                    .child(tr(
-                        language,
-                        "原文件不会被修改，签名会写入单独的 .sig / .asc 文件。",
-                    )),
-            );
+        let file_section = design::section(
+            &palette,
+            tr(language, "要签名的文件"),
+            tr(
+                language,
+                "原文件不会被修改，签名写入单独的 .sig / .asc 文件",
+            ),
+            None,
+            sign_file_body,
+        );
 
         let output_label = sign_output
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| tr(language, "选择文件后自动生成").to_string());
-        let passphrase_input = components::control_height(Input::new(&state.passphrase))
-            .text_size(theme::body())
-            .w_full();
+        let eye = design::icon_action(
+            &palette,
+            "signature-toggle-passphrase",
+            if show_passphrase {
+                IconName::EyeOff
+            } else {
+                IconName::Eye
+            },
+            palette.sub,
+            false,
+            tr(language, "显示口令"),
+            cx.listener(|this, _, window, cx| {
+                let (show, passphrase) = {
+                    let Some(state) = &mut this.signature_state else {
+                        return;
+                    };
+                    state.show_passphrase = !state.show_passphrase;
+                    (state.show_passphrase, state.passphrase.clone())
+                };
+                passphrase.update(cx, |input, cx| {
+                    input.set_masked(!show, window, cx);
+                });
+                cx.notify();
+            }),
+        );
+        let field = |label: &'static str, control: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(design::field_label(&palette, tr(language, label)))
+                .child(control)
+        };
         let options_card = design::card(&palette)
-            .p(px(16.0))
+            .w_full()
+            .p(px(20.0))
             .flex()
             .flex_col()
-            .w(px(430.0))
-            .gap(px(12.0))
-            .child(design::panel_title(
-                &palette,
-                IconName::Signature,
-                tr(language, "签名选项"),
+            .gap(px(14.0))
+            .child(field(
+                "签名私钥",
+                self.signature_signing_key_trigger(
+                    signing_key_label.as_deref(),
+                    keys.is_empty(),
+                    &palette,
+                    language,
+                    cx,
+                ),
             ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(design::field_label(&palette, tr(language, "签名私钥")))
-                    .child(self.signature_signing_key_trigger(
-                        signing_key_label.as_deref(),
-                        keys.is_empty(),
-                        &palette,
-                        language,
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(design::field_label(&palette, tr(language, "输出文件")))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(theme::caption())
-                                    .text_color(palette.sub)
-                                    .child(output_label),
-                            )
-                            .child(
-                                div()
-                                    .debug_selector(|| "signature-pick-sign-output".to_string())
-                                    .child(
-                                        Button::new("signature-pick-sign-output")
-                                            .label(tr(language, "另存为…"))
-                                            .outline()
-                                            .h(px(30.0))
-                                            .px(px(10.0))
-                                            .text_size(theme::caption())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.signature_pick_sign_output(window, cx);
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
-            .child(
+            .child(field(
+                "输出文件",
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(design::check_box(
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(theme::caption())
+                            .text_color(palette.sub)
+                            .child(output_label),
+                    )
+                    .child(design::action_button(
+                        &palette,
+                        "signature-pick-sign-output",
+                        tr(language, "另存为…"),
+                        None,
+                        design::ActionTone::Secondary,
+                        sign_running,
+                        cx.listener(|this, _, window, cx| {
+                            this.signature_pick_sign_output(window, cx);
+                        }),
+                    ))
+                    .into_any_element(),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(design::check_chip(
                         &palette,
                         "signature-armor",
+                        tr(language, "ASCII armor (.asc)"),
                         armor,
                         sign_running,
-                        "ASCII armor (.asc)",
                         cx.listener(|this, _, _, cx| {
                             let next = this
                                 .signature_state
@@ -1441,11 +1245,6 @@ impl MainView {
                             cx.notify();
                         }),
                     ))
-                    .child(
-                        div()
-                            .text_size(theme::body())
-                            .child(tr(language, "ASCII armor (.asc)")),
-                    )
                     .child(div().flex_1())
                     .child(
                         div()
@@ -1454,57 +1253,44 @@ impl MainView {
                             .child("SHA-256"),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(design::field_label(&palette, tr(language, "私钥口令")))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(passphrase_input)
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .h(px(components::CONTROL_HEIGHT))
-                                    .child(design::icon_action(
-                                        &palette,
-                                        "signature-toggle-passphrase",
-                                        if show_passphrase {
-                                            IconName::EyeOff
-                                        } else {
-                                            IconName::Eye
-                                        },
-                                        palette.sub,
-                                        false,
-                                        tr(language, "显示口令"),
-                                        cx.listener(|this, _, window, cx| {
-                                            let (show, passphrase) = {
-                                                let Some(state) = &mut this.signature_state else {
-                                                    return;
-                                                };
-                                                state.show_passphrase = !state.show_passphrase;
-                                                (state.show_passphrase, state.passphrase.clone())
-                                            };
-                                            passphrase.update(cx, |input, cx| {
-                                                input.set_masked(!show, window, cx);
-                                            });
-                                            cx.notify();
-                                        }),
-                                    )),
-                            ),
-                    ),
-            );
+            .child(field(
+                "私钥口令",
+                components::control_height(Input::new(&state.passphrase))
+                    .text_size(theme::body())
+                    .w_full()
+                    .suffix(eye)
+                    .into_any_element(),
+            ));
+        let options_section = design::section(
+            &palette,
+            tr(language, "签名选项"),
+            tr(language, "私钥与口令只用于本次签名"),
+            None,
+            options_card.into_any_element(),
+        );
 
         let form_row = div()
+            .w_full()
             .flex()
             .items_stretch()
-            .gap(px(14.0))
-            .child(sign_file_card)
-            .child(options_card);
+            .gap(px(16.0))
+            .child(div().flex_1().min_w_0().child(file_section))
+            .child(div().flex_1().min_w_0().child(options_section));
+
+        let result_section = design::section(
+            &palette,
+            tr(language, "签名结果"),
+            tr(language, "签名者、指纹与输出位置"),
+            None,
+            render_sign_result_card(
+                &palette,
+                language,
+                sign_running,
+                &sign_report,
+                &sign_error,
+                cx,
+            ),
+        );
 
         let sign_status = if sign_running {
             tr(language, "正在签名…").to_string()
@@ -1515,79 +1301,54 @@ impl MainView {
         } else {
             tr(language, "就绪").to_string()
         };
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(
-                div().debug_selector(|| "signature-sign".to_string()).child(
-                    Button::new("signature-sign")
-                        .label(tr(language, "生成签名"))
-                        .icon(icon(IconName::Signature, palette.accent_text, 15.0))
-                        .primary()
-                        .disabled(sign_running || incomplete)
-                        .h(px(components::CONTROL_HEIGHT))
-                        .px(px(20.0))
-                        .text_size(theme::body())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start_signature_sign(cx);
-                        })),
-                ),
-            )
-            .child(
-                Button::new("signature-sign-clear")
-                    .label(tr(language, "清空"))
-                    .ghost()
-                    .disabled(sign_running)
-                    .h(px(components::CONTROL_HEIGHT))
-                    .px(px(14.0))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.signature_sign_clear(cx);
-                    })),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_size(theme::caption())
-                    .text_color(if incomplete && !sign_running {
-                        palette.muted
-                    } else {
-                        palette.sub
-                    })
-                    .child(if passphrase.is_empty() && !incomplete && !sign_running {
-                        tr(language, "请输入私钥口令").to_string()
-                    } else if incomplete {
-                        tr(language, "请选择文件、私钥和输出位置").to_string()
-                    } else {
-                        sign_status
+        let leading = div().flex().items_center().gap(px(8.0)).child(
+            div()
+                .flex_none()
+                .text_size(theme::caption())
+                .text_color(if sign_error.is_some() {
+                    palette.bad
+                } else if incomplete {
+                    palette.muted
+                } else {
+                    palette.sub
+                })
+                .child(if passphrase.is_empty() && !incomplete && !sign_running {
+                    tr(language, "请输入私钥口令").to_string()
+                } else if incomplete {
+                    tr(language, "请选择文件、私钥和输出位置").to_string()
+                } else {
+                    sign_status
+                }),
+        );
+        let sign =
+            div()
+                .debug_selector(|| "signature-sign".to_string())
+                .child(design::action_button(
+                    &palette,
+                    "signature-sign",
+                    tr(language, "生成签名"),
+                    Some(IconName::Signature),
+                    design::ActionTone::Primary,
+                    sign_running || incomplete,
+                    cx.listener(|this, _, _, cx| {
+                        this.start_signature_sign(cx);
                     }),
+                ));
+
+        let mut body = Vec::new();
+        if !self.custom_titlebar {
+            body.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(self.signature_tabs_bar(cx))
+                    .into_any_element(),
             );
+        }
+        body.push(key_section);
+        body.push(form_row.into_any_element());
+        body.push(result_section);
 
-        let result_card = render_sign_result_card(
-            &palette,
-            language,
-            sign_running,
-            &sign_report,
-            &sign_error,
-            cx,
-        );
-
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(secret_keyring_card)
-            .child(form_row)
-            .child(actions)
-            .child(result_card);
-        let header = self.render_signature_header(
-            &palette,
-            language,
-            SignatureTab::Sign,
-            public_count,
-            secret_count,
-            cx,
-        );
         let _ = window;
         div()
             .id("signature-root")
@@ -1595,17 +1356,16 @@ impl MainView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(palette.bg)
             .text_color(palette.text)
             .font_family(theme::ui_font_family())
-            .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(div().px(px(20.0)).pb(px(20.0)).child(body)),
-            )
+            .child(design::tool_shell(
+                &palette,
+                body,
+                Some(design::footer_row(
+                    leading.into_any_element(),
+                    vec![sign.into_any_element()],
+                )),
+            ))
             .into_any_element()
     }
 
@@ -1826,13 +1586,11 @@ fn render_key_row(
     div()
         .flex()
         .items_center()
-        .gap(px(10.0))
-        .px(px(10.0))
-        .py(px(8.0))
-        .rounded(px(9.0))
-        .border_1()
-        .border_color(palette.line)
-        .bg(palette.panel)
+        .gap(px(11.0))
+        .px(px(20.0))
+        .py(px(10.0))
+        .min_h(px(52.0))
+        .hover(|style| style.bg(palette.hover))
         .child(icon(IconName::KeyRound, palette.accent, 16.0))
         .child(
             div()
@@ -1905,13 +1663,11 @@ fn render_secret_key_row(
     div()
         .flex()
         .items_center()
-        .gap(px(10.0))
-        .px(px(10.0))
-        .py(px(8.0))
-        .rounded(px(9.0))
-        .border_1()
-        .border_color(palette.line)
-        .bg(palette.panel)
+        .gap(px(11.0))
+        .px(px(20.0))
+        .py(px(10.0))
+        .min_h(px(52.0))
+        .hover(|style| style.bg(palette.hover))
         .child(icon(IconName::LockKeyhole, palette.accent, 16.0))
         .child(
             div()
@@ -1971,32 +1727,10 @@ fn render_sign_result_card(
     cx: &mut Context<MainView>,
 ) -> AnyElement {
     let mut card = design::card(palette)
-        .p(px(16.0))
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(12.0))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(design::panel_title(
-                    palette,
-                    IconName::Signature,
-                    tr(language, "签名结果"),
-                ))
-                .when_some(report.as_ref(), |row, report| {
-                    row.child(design::pill(
-                        palette,
-                        if report.armored {
-                            tr(language, "ASCII armor")
-                        } else {
-                            tr(language, "二进制签名")
-                        },
-                        design::TagTone::Neutral,
-                    ))
-                }),
-        );
+        .overflow_hidden();
     if running {
         return card
             .child(
@@ -2004,7 +1738,9 @@ fn render_sign_result_card(
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .child(icon(IconName::Signature, palette.accent, 22.0))
+                    .px(px(20.0))
+                    .py(px(14.0))
+                    .child(icon(IconName::Signature, palette.accent, 18.0))
                     .child(
                         div()
                             .text_size(theme::body())
@@ -2016,25 +1752,31 @@ fn render_sign_result_card(
     }
     if let Some(error) = error {
         return card
-            .child(design::info_note(palette, error.clone()))
+            .child(
+                div()
+                    .px(px(20.0))
+                    .py(px(14.0))
+                    .child(design::info_note(palette, error.clone())),
+            )
             .into_any_element();
     }
     let Some(report) = report else {
         return card
             .child(
                 div()
-                    .py(px(20.0))
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .gap(px(8.0))
-                    .child(icon(IconName::Signature, palette.muted, 34.0))
+                    .gap(px(10.0))
+                    .px(px(20.0))
+                    .py(px(14.0))
+                    .child(icon(IconName::Signature, palette.muted, 18.0))
                     .child(
                         div()
                             .text_size(theme::body())
                             .text_color(palette.sub)
                             .child(tr(language, "尚未生成签名")),
                     )
+                    .child(div().flex_1())
                     .child(
                         div()
                             .text_size(theme::caption())
@@ -2081,37 +1823,41 @@ fn render_sign_result_card(
         palette,
     ));
 
-    card = card.child(
-        div()
-            .flex()
-            .items_start()
-            .gap(px(10.0))
-            .child(design::pill(
-                palette,
-                tr(language, "签名已生成"),
-                design::TagTone::Ok,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::caption())
-                    .text_color(palette.sub)
-                    .child(tr(language, "签名文件已写入磁盘。")),
-            )
-            .child(
-                Button::new("signature-open-sign-output")
-                    .label(tr(language, "打开所在位置"))
-                    .ghost()
-                    .h(px(28.0))
-                    .px(px(10.0))
-                    .text_size(theme::caption())
-                    .on_click(cx.listener(|this, _, _, cx| {
+    card = card
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .px(px(20.0))
+                .py(px(13.0))
+                .child(design::pill(
+                    palette,
+                    tr(language, "签名已生成"),
+                    design::TagTone::Ok,
+                ))
+                .child(
+                    div()
+                        .text_size(theme::caption())
+                        .text_color(palette.sub)
+                        .child(tr(language, "签名文件已写入磁盘。")),
+                )
+                .child(div().flex_1())
+                .child(design::action_button(
+                    palette,
+                    "signature-open-sign-output",
+                    tr(language, "打开所在位置"),
+                    Some(IconName::FolderOpen),
+                    design::ActionTone::Quiet,
+                    false,
+                    cx.listener(|this, _, _, cx| {
                         this.signature_open_sign_output_dir(cx);
-                    })),
-            ),
-    );
-    card.child(details).into_any_element()
+                    }),
+                )),
+        )
+        .child(design::row_separator(palette))
+        .child(div().px(px(20.0)).py(px(14.0)).child(details));
+    card.into_any_element()
 }
 
 fn selected_file_row(
@@ -2130,12 +1876,9 @@ fn selected_file_row(
     div()
         .flex()
         .items_center()
-        .gap(px(10.0))
-        .p(px(12.0))
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(palette.line)
-        .bg(palette.panel)
+        .gap(px(12.0))
+        .px(px(20.0))
+        .py(px(12.0))
         .child(icon(icon_name, palette.accent, 20.0))
         .child(
             div()
@@ -2159,16 +1902,15 @@ fn selected_file_row(
                         .child(path.display().to_string()),
                 ),
         )
-        .child(
-            Button::new(format!("signature-replace-{}", path.display()))
-                .label(tr(language, "更换…"))
-                .icon(icon(replace_icon, palette.accent, 14.0))
-                .outline()
-                .h(px(28.0))
-                .px(px(10.0))
-                .text_size(theme::caption())
-                .on_click(on_replace),
-        )
+        .child(design::action_button(
+            palette,
+            format!("signature-replace-{}", path.display()),
+            tr(language, "更换…"),
+            Some(replace_icon),
+            design::ActionTone::Secondary,
+            false,
+            on_replace,
+        ))
         .child(design::icon_action(
             palette,
             format!("signature-clear-{}", path.display()),
@@ -2189,32 +1931,10 @@ fn render_result_card(
     error: &Option<String>,
 ) -> AnyElement {
     let mut card = design::card(palette)
-        .p(px(16.0))
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(12.0))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(design::panel_title(
-                    palette,
-                    IconName::ShieldCheck,
-                    tr(language, "校验结果"),
-                ))
-                .when_some(report.as_ref(), |row, report| {
-                    row.child(design::pill(
-                        palette,
-                        if report.cleartext {
-                            tr(language, "明文签名")
-                        } else {
-                            tr(language, "分离签名")
-                        },
-                        design::TagTone::Neutral,
-                    ))
-                }),
-        );
+        .overflow_hidden();
 
     if running {
         return card
@@ -2223,7 +1943,9 @@ fn render_result_card(
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .child(icon(IconName::ShieldCheck, palette.accent, 22.0))
+                    .px(px(20.0))
+                    .py(px(14.0))
+                    .child(icon(IconName::ShieldCheck, palette.accent, 18.0))
                     .child(
                         div()
                             .text_size(theme::body())
@@ -2235,25 +1957,31 @@ fn render_result_card(
     }
     if let Some(error) = error {
         return card
-            .child(design::info_note(palette, error.clone()))
+            .child(
+                div()
+                    .px(px(20.0))
+                    .py(px(14.0))
+                    .child(design::info_note(palette, error.clone())),
+            )
             .into_any_element();
     }
     let Some(report) = report else {
         return card
             .child(
                 div()
-                    .py(px(20.0))
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .gap(px(8.0))
-                    .child(icon(IconName::ShieldCheck, palette.muted, 34.0))
+                    .gap(px(10.0))
+                    .px(px(20.0))
+                    .py(px(14.0))
+                    .child(icon(IconName::ShieldCheck, palette.muted, 18.0))
                     .child(
                         div()
                             .text_size(theme::body())
                             .text_color(palette.sub)
                             .child(tr(language, "尚未校验")),
                     )
+                    .child(div().flex_1())
                     .child(
                         div()
                             .text_size(theme::caption())
@@ -2269,6 +1997,8 @@ fn render_result_card(
             .flex()
             .items_start()
             .gap(px(10.0))
+            .px(px(20.0))
+            .py(px(13.0))
             .child(
                 div()
                     .debug_selector(move || format!("signature-result-{:?}", report.overall))
@@ -2285,11 +2015,24 @@ fn render_result_card(
                     .text_size(theme::caption())
                     .text_color(palette.sub)
                     .child(signature_state_description(report.overall, language)),
-            ),
+            )
+            .when_some(report.signatures.first(), |this, _| {
+                this.child(design::pill(
+                    palette,
+                    if report.cleartext {
+                        tr(language, "明文签名")
+                    } else {
+                        tr(language, "分离签名")
+                    },
+                    design::TagTone::Neutral,
+                ))
+            }),
     );
 
     for signature in &report.signatures {
-        card = card.child(render_signature_row(signature, palette, language));
+        card = card
+            .child(design::row_separator(palette))
+            .child(render_signature_row(signature, palette, language));
     }
     card.into_any_element()
 }
@@ -2362,14 +2105,11 @@ fn render_signature_row(
     }
 
     div()
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(accent.opacity(0.35))
-        .bg(palette.panel)
-        .p(px(12.0))
+        .px(px(20.0))
+        .py(px(14.0))
         .flex()
         .flex_col()
-        .gap(px(8.0))
+        .gap(px(9.0))
         .child(
             div()
                 .flex()

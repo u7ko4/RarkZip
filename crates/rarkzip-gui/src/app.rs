@@ -52,6 +52,23 @@ enum Page {
     Signature,
 }
 
+impl Page {
+    /// 顶栏二级页面模式显示的页面名。
+    fn title(self, language: Language) -> &'static str {
+        match self {
+            Self::Main => crate::i18n::tr(language, "RarkZip"),
+            Self::Tasks => crate::i18n::tr(language, "任务中心"),
+            Self::Settings => crate::i18n::tr(language, "设置"),
+            Self::NewArchive => crate::i18n::tr(language, "新建压缩文件"),
+            Self::PasswordManager => crate::i18n::tr(language, "密码管理器"),
+            Self::PasswordRecovery => crate::i18n::tr(language, "密码恢复"),
+            Self::Hash => crate::i18n::tr(language, "文件哈希"),
+            Self::Crypt => crate::i18n::tr(language, "文件与文本加密"),
+            Self::Signature => crate::i18n::tr(language, "GnuPG 签名工具"),
+        }
+    }
+}
+
 /// 应用主菜单中的二级子菜单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MenuSubmenu {
@@ -114,9 +131,20 @@ impl FeatureWindow {
         match self {
             Self::NewArchive => (980.0, 580.0),
             Self::PasswordRecovery => (720.0, 620.0),
-            Self::Hash => (980.0, 480.0),
+            Self::Hash => (1040.0, 640.0),
             Self::Crypt => (1120.0, 760.0),
             Self::Signature => (1040.0, 780.0),
+        }
+    }
+
+    /// 恢复上次尺寸时的下限：页面里的工具栏/页脚在更窄的窗口里会互相挤压。
+    pub(crate) fn min_size(self) -> (f32, f32) {
+        match self {
+            Self::NewArchive => (900.0, 600.0),
+            Self::PasswordRecovery => (620.0, 560.0),
+            Self::Hash => (860.0, 560.0),
+            Self::Crypt => (900.0, 600.0),
+            Self::Signature => (900.0, 620.0),
         }
     }
 
@@ -604,6 +632,11 @@ pub struct MainView {
     password_input: Entity<InputState>,
     exclude_input: Entity<InputState>,
     settings_exclude_input: Entity<InputState>,
+    /// 自定义强调色的 `#RRGGBB` 输入框；仅在色板选中“自定义”时显示。
+    accent_input: Entity<InputState>,
+    /// 是否停留在“自定义”模式。输入框清空后仍保持展开，方便继续输入；
+    /// 选任意预设色时退出。
+    accent_customizing: bool,
     password_book: PasswordBook,
     password_new: Entity<InputState>,
     password_note: Entity<InputState>,
@@ -737,10 +770,12 @@ impl MainView {
         let settings = Settings::load();
         let theme_mode = ThemeMode::from_setting(&settings.view.theme);
         let skin = Skin::from_setting(&settings.view.theme_skin);
+        let accent = theme::parse_hex_color(&settings.view.theme_accent);
+        let accent_customizing = !settings.view.theme_accent.trim().is_empty();
         let dark = theme_mode.is_dark(window.appearance());
         theme::set_ui_font_size(settings.view.font_size);
-        theme::apply(cx, dark, skin);
-        let palette = Palette::for_skin(dark, skin);
+        theme::apply(cx, dark, skin, accent);
+        let palette = Palette::for_skin(dark, skin).with_accent(accent);
         let language = Language::from_setting(&settings.general.language);
 
         let search = cx.new(|cx| {
@@ -784,6 +819,11 @@ impl MainView {
         });
         let settings_exclude_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(settings.compression.exclude.clone())
+        });
+        let accent_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(settings.view.theme_accent.clone())
+                .placeholder("#RRGGBB")
         });
         let password_new = cx.new(|cx| {
             InputState::new(window, cx)
@@ -877,6 +917,8 @@ impl MainView {
             password_input,
             exclude_input,
             settings_exclude_input,
+            accent_input,
+            accent_customizing,
             password_book,
             password_new,
             password_note,
@@ -968,6 +1010,14 @@ impl MainView {
                 }
             },
         )
+        .detach();
+
+        cx.subscribe(&view.accent_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let text = this.accent_input.read(cx).value().to_string();
+                this.apply_accent_text(text, cx);
+            }
+        })
         .detach();
 
         cx.subscribe(
@@ -1709,8 +1759,15 @@ impl MainView {
             rows.extend(entries.into_iter().map(Row::Entry));
         }
         self.rows = rows;
-        self.row_sizes =
-            Rc::new(std::iter::repeat_n(size(px(1.0), px(29.0)), self.rows.len()).collect());
+        // 行高 32px、高亮块 29px：上下各留 1.5px，相邻选中行之间才有缝隙，
+        // 与资源管理器一致。整行仍然是点击目标。
+        self.row_sizes = Rc::new(
+            std::iter::repeat_n(
+                size(px(1.0), px(crate::components::ROW_HEIGHT - 3.0)),
+                self.rows.len(),
+            )
+            .collect(),
+        );
     }
 
     fn set_sort(&mut self, column: SortColumn) {
@@ -2074,9 +2131,11 @@ impl MainView {
             origin: point(px(80.0), px(80.0)),
             size: size(px(width), px(height)),
         });
+        let dark = self.palette.dark;
+        let window_background = theme::window_background_alt();
         let options = WindowOptions {
             window_bounds: Some(window_bounds),
-            window_background: WindowBackgroundAppearance::Opaque,
+            window_background,
             titlebar: Some(TitlebarOptions {
                 title: Some("RarkZip".into()),
                 appears_transparent: custom_titlebar,
@@ -2084,7 +2143,9 @@ impl MainView {
             }),
             ..Default::default()
         };
-        match cx.open_window(options, |window, cx| {
+        match cx.open_window(options, move |window, cx| {
+            // 新窗口也要先开底材：根容器是透明的，不铺 Mica 就会露出窗口的默认底色。
+            crate::material::setup(crate::material::hwnd_of(window), dark, true);
             cx.new(|cx| MainView::new(window, cx, None, None, None))
         }) {
             Ok(_) => {}
@@ -2108,20 +2169,27 @@ impl MainView {
         let persisted = Settings::load();
         self.settings.ui.window_sizes = persisted.ui.window_sizes.clone();
         let (width, height) = persisted.window_size(feature.key(), feature.size());
+        let (min_width, min_height) = feature.min_size();
+        let width = width.max(min_width);
+        let height = height.max(min_height);
         let custom_titlebar = self.settings.view.use_custom_titlebar;
+        let dark = self.palette.dark;
+        let window_background = theme::window_background();
         let bounds = WindowBounds::centered(size(px(width), px(height)), cx);
         let options = WindowOptions {
             window_bounds: Some(bounds),
-            window_background: WindowBackgroundAppearance::Opaque,
+            window_background,
             titlebar: Some(TitlebarOptions {
                 title: Some(feature.title_for(self.language).into()),
                 appears_transparent: custom_titlebar,
                 traffic_light_position: None,
             }),
-            window_min_size: Some(size(px(620.0), px(460.0))),
+            window_min_size: Some(size(px(min_width), px(min_height))),
             ..Default::default()
         };
         match cx.open_window(options, move |window, cx| {
+            // 工具窗口的内容直接铺在材质上，窗口本身必须先拿到 Mica 与正确的深浅。
+            crate::material::setup(crate::material::hwnd_of(window), dark, false);
             cx.new(|cx| MainView::new_feature(window, cx, feature, sources.clone(), output.clone()))
         }) {
             Ok(handle) => {
@@ -2207,12 +2275,44 @@ impl MainView {
         cx.notify();
     }
 
+    /// 按当前皮肤 + 自定义强调色重建调色板与 GPUI Kit 语义主题。
+    fn apply_palette(&mut self, dark: bool, cx: &mut Context<Self>) {
+        let accent = theme::parse_hex_color(&self.settings.view.theme_accent);
+        theme::apply(cx, dark, self.skin, accent);
+        self.palette = Palette::for_skin(dark, self.skin).with_accent(accent);
+    }
+
+    /// 输入框里的 `#RRGGBB` 变化时即时应用；空串表示回到皮肤预设。
+    /// 未输满 6 位时先不动现有强调色，避免边打字边闪。
+    fn apply_accent_text(&mut self, text: String, cx: &mut Context<Self>) {
+        let text = text.trim();
+        let next = if text.is_empty() {
+            String::new()
+        } else if let Some(hex) = theme::parse_hex_color(text) {
+            format!("#{hex:06X}")
+        } else {
+            return;
+        };
+        if self.settings.view.theme_accent == next {
+            return;
+        }
+        self.settings.view.theme_accent = next;
+        let dark = self.palette.dark;
+        self.apply_palette(dark, cx);
+        self.save_settings();
+        cx.notify();
+    }
+
     fn set_skin(&mut self, skin: Skin, window: &mut Window, cx: &mut Context<Self>) {
         self.skin = skin;
         self.settings.view.theme_skin = skin.as_setting().to_string();
+        // 选预设色就是退出自定义：否则自定义值会永远盖住预设。
+        self.settings.view.theme_accent.clear();
+        self.accent_customizing = false;
+        self.accent_input
+            .update(cx, |state, cx| state.set_value(String::new(), window, cx));
         let dark = self.theme_mode.is_dark(window.appearance());
-        theme::apply(cx, dark, skin);
-        self.palette = Palette::for_skin(dark, skin);
+        self.apply_palette(dark, cx);
         self.save_settings();
         cx.notify();
     }
@@ -2225,8 +2325,8 @@ impl MainView {
             ThemeMode::Dark
         };
         self.settings.view.theme = self.theme_mode.as_setting().to_string();
-        theme::apply(cx, !dark, self.skin);
-        self.palette = Palette::for_skin(!dark, self.skin);
+        self.apply_palette(!dark, cx);
+        crate::material::sync_dark_if_changed(crate::material::hwnd_of(window), !dark);
         self.save_settings();
         window.set_window_title(&self.window_title());
         cx.notify();
@@ -2236,8 +2336,8 @@ impl MainView {
         self.theme_mode = mode;
         self.settings.view.theme = mode.as_setting().to_string();
         let dark = mode.is_dark(window.appearance());
-        theme::apply(cx, dark, self.skin);
-        self.palette = Palette::for_skin(dark, self.skin);
+        self.apply_palette(dark, cx);
+        crate::material::sync_dark_if_changed(crate::material::hwnd_of(window), dark);
         self.save_settings();
         cx.notify();
     }
@@ -2261,13 +2361,6 @@ impl MainView {
 
     fn running_tasks(&self) -> usize {
         self.tasks.iter().filter(|task| task.is_running()).count()
-    }
-
-    fn active_progress(&self) -> Option<(String, f32)> {
-        self.tasks
-            .iter()
-            .find(|task| task.is_running())
-            .map(|task| (task.phase.clone(), task.progress))
     }
 }
 
@@ -2578,14 +2671,23 @@ impl Render for MainView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(palette.bg)
+            // 根容器是窗口壳：Mica 下用它让材质透出来，内容卡再浮在上面。
+            .bg(palette.frame)
             .text_color(palette.text)
             .font_family(crate::theme::ui_font_family())
             .relative()
             .child(self.render_top_bar(window, cx))
             .when_some(address_bar, |this, address_bar| this.child(address_bar))
-            .child(div().flex().flex_1().min_h_0().child(content))
-            .child(self.render_status_bar(cx))
+            // 状态栏已移除：选中统计并入文件工具栏右段，窗口底部不再有横条。
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(content),
+            )
             .when_some(archive_context, |this, menu| this.child(menu))
             .when(self.menu_open, |this| {
                 this.child(self.render_app_menu(window, cx))
@@ -2628,7 +2730,7 @@ fn start_action_card(
         .flex_1()
         .min_w(px(160.0))
         .max_w(px(280.0))
-        .h(px(132.0))
+        .h(px(136.0))
         .rounded(px(crate::theme::RADIUS_MD))
         .border_1()
         .border_color(palette.line)
@@ -2640,10 +2742,20 @@ fn start_action_card(
         .justify_center()
         .hover(move |style| style.border_color(palette.accent))
         .on_click(on_click)
-        .child(icon)
         .child(
             div()
-                .mt(px(10.0))
+                .w(px(44.0))
+                .h(px(44.0))
+                .rounded(px(10.0))
+                .bg(palette.panel)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon),
+        )
+        .child(
+            div()
+                .mt(px(12.0))
                 .text_size(crate::theme::font_px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(palette.text)
@@ -2684,11 +2796,16 @@ impl MainView {
             }),
         );
         div()
+            // 开始页独占剩余空间并双向居中。父容器是横向 flex，交叉轴不会自动拉伸，
+            // 所以这里显式给满宽满高，否则内容会按内容高度塌到左侧。
             .flex()
+            .flex_col()
             .flex_1()
+            .w_full()
+            .min_h_0()
             .items_center()
             .justify_center()
-            .bg(palette.page)
+            // 开始页没有数据需要阅读，所以整页直接透材质，不再铺纸。
             .child(
                 div()
                     .w_full()
@@ -2702,7 +2819,7 @@ impl MainView {
                         div()
                             .flex()
                             .w_full()
-                            .gap(px(22.0))
+                            .gap(px(16.0))
                             .child(open_card)
                             .child(new_card),
                     ),
@@ -2757,7 +2874,8 @@ impl MainView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(palette.bg)
+            // 独立功能窗口同样以窗口壳为底。
+            .bg(palette.frame)
             .text_color(palette.text)
             .font_family(crate::theme::ui_font_family())
             .relative()
@@ -2996,7 +3114,7 @@ impl MainView {
                 )
                 .into_any_element()
         };
-        design::page_shell_bare(&palette, vec![body], None)
+        design::tool_shell(&palette, vec![body], None)
     }
 
     fn render_entry_list(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -3197,7 +3315,7 @@ mod ui_tests {
         std::fs::create_dir_all(&data_dir).unwrap();
         std::fs::write(
             data_dir.join("settings.json"),
-            r#"{"general":{"language":"en-US"}}"#,
+            r##"{"general":{"language":"en-US"},"view":{"theme_accent":"#C4314B"}}"##,
         )
         .unwrap();
         cx.update(gpui_kit::init);
@@ -3214,6 +3332,32 @@ mod ui_tests {
             });
             pump(visual);
         }
+    }
+
+    /// 自定义强调色在启动时直接进入调色板，并保持“自定义”模式展开输入框。
+    #[cfg(debug_assertions)]
+    #[gpui_kit::test]
+    fn custom_accent_applies_to_palette(cx: &mut TestAppContext) {
+        let _serial = crate::UI_TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let temp = tempfile::tempdir().unwrap();
+        let _env = LocalAppDataGuard::set(temp.path());
+        let data_dir = temp.path().join("RarkZip");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::write(
+            data_dir.join("settings.json"),
+            r##"{"view":{"theme_accent":"#C4314B"}}"##,
+        )
+        .unwrap();
+        cx.update(gpui_kit::init);
+
+        let (view, visual) =
+            cx.add_window_view(|window, cx| MainView::new(window, cx, None, None, None));
+        visual.update_entity(&view, |view, _| {
+            assert!(view.accent_customizing);
+            assert_eq!(view.palette.accent, crate::theme::color(0xC4314B));
+        });
     }
 
     /// 主窗口密码弹窗：展开密码本并点击条目后，密码应送回等待中的任务。

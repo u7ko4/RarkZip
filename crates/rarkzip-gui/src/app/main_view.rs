@@ -61,7 +61,7 @@ impl MainView {
             .flex()
             .flex_col()
             .font_family(crate::theme::ui_font_family())
-            .bg(palette.page)
+            // 这是纸面内部的分栏，不是窗口分层：底色透明，只留一条发丝线。
             .border_r_1()
             .border_color(palette.line)
             .child(
@@ -251,13 +251,14 @@ impl MainView {
         let segments = div()
             .flex()
             .items_center()
-            .h(px(32.0))
+            .gap(px(2.0))
+            .h(px(30.0))
+            .p(px(2.0))
             .rounded(px(8.0))
-            .border_1()
-            .border_color(palette.line_strong)
-            .overflow_hidden()
+            // 无描边的灰色轨道：选中块是浮在上面的白卡。
+            // 旧版给整组分段加了一圈描边，和左侧几个方框按钮挤在一起很重。
+            .bg(palette.hover)
             .child(list_segment)
-            .child(div().w(px(1.0)).h(px(18.0)).bg(palette.line))
             .child(icons_segment);
 
         let icon_size = self.settings.view.thumbnail_size.clamp(64.0, 200.0);
@@ -287,21 +288,60 @@ impl MainView {
                 .into_any_element()
         });
 
+        // 原状态栏的统计信息：对象数、选中的原始/压缩后大小。
+        // 放在工具栏左段，弱化到 11.5px，不参与主次竞争。
+        let stats = self.archive.as_ref().map(|archive| {
+            let indices = self.selected_indices();
+            let selected_count = indices.len();
+            let (selected_size, selected_compressed) = indices
+                .iter()
+                .filter_map(|index| archive.info.find(*index))
+                .filter(|entry| !entry.is_dir)
+                .fold((0u64, 0u64), |(size, compressed), entry| {
+                    (size + entry.size, compressed + entry.compressed_size)
+                });
+            let text = if selected_count > 0 {
+                crate::i18n::tr_fmt(
+                    self.language,
+                    "已选 {} · {} → {}",
+                    &[
+                        &selected_count,
+                        &format_size(selected_size),
+                        &format_size(selected_compressed),
+                    ],
+                )
+            } else {
+                crate::i18n::tr_fmt(self.language, "{} 个对象", &[&archive.info.file_count()])
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_none()
+                .text_size(crate::theme::font_px(11.5))
+                .text_color(palette.muted)
+                .child(text)
+                .into_any_element()
+        });
+
         div()
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .h(px(48.0))
-            .px(px(10.0))
+            .gap(px(4.0))
+            .h(px(44.0))
+            .px(px(12.0))
             .flex_none()
-            .bg(palette.page)
+            // 工具栏自身是纸面上的一条，不再有底色；卡头横跨整张纸后，
+            // 用一条发丝线把它和下面的树/列表分开。
             .border_b_1()
             .border_color(palette.line)
             .child(nav)
             .child(preview)
             .child(comment)
-            .child(div().w(px(1.0)).h(px(18.0)).mx(px(2.0)).bg(palette.line))
+            .child(div().w(px(1.0)).h(px(16.0)).mx(px(2.0)).bg(palette.line))
             .child(close_archive)
+            .child(div().w(px(1.0)).h(px(16.0)).mx(px(2.0)).bg(palette.line))
+            .when_some(stats, |this, stats| this.child(stats))
             .child(div().flex_1())
             .when_some(zoom, |this, zoom| this.child(zoom))
             .child(segments)
@@ -323,20 +363,9 @@ impl MainView {
             .id(id)
             .role(Role::Button)
             .aria_label(label)
-            .w(px(32.0))
-            .h(px(32.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(if active {
-                palette.accent_soft
-            } else {
-                palette.line
-            })
-            .bg(if active {
-                palette.accent_soft
-            } else {
-                palette.bg
-            })
+            .w(px(30.0))
+            .h(px(30.0))
+            .rounded(px(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -344,8 +373,11 @@ impl MainView {
             .text_color(if active { palette.accent } else { palette.sub })
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+            // 工具栏图标不再各自套一只描边方框：常态只剩图标，
+            // 悬停给洗色，开启态给一层很淡的强调色底。
+            .when(active, |this| this.bg(palette.accent_softer))
             .when(!active, |this| {
-                this.hover(|style| style.bg(palette.hover).border_color(palette.line_strong))
+                this.hover(|style| style.bg(palette.hover).text_color(palette.text))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 action(this, cx);
@@ -365,41 +397,45 @@ impl MainView {
         label: &'static str,
         icon_name: IconName,
         mode: FileViewMode,
-        round_left: bool,
-        round_right: bool,
+        _round_left: bool,
+        _round_right: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
         let active = self.file_view == mode;
+        // 选中块：亮色是白卡，暗色用中性提亮；描边只留给选中块，
+        // 让它从灰色轨道里浮起来，而不是整组控件都描一圈。
         div()
             .id(id)
             .role(Role::Button)
             .aria_label(label)
-            .w(px(34.0))
-            .h_full()
+            .w(px(36.0))
+            .h(px(26.0))
+            .rounded(px(6.0))
             .flex()
             .items_center()
             .justify_center()
-            .when(round_left, |this| {
-                this.rounded_tl(px(8.0)).rounded_bl(px(8.0))
-            })
-            .when(round_right, |this| {
-                this.rounded_tr(px(8.0)).rounded_br(px(8.0))
-            })
             .text_size(crate::theme::font_px(12.5))
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-            .bg(if active {
-                palette.accent_soft
-            } else {
-                palette.bg
+            .when(active, |this| {
+                this.bg(if palette.dark {
+                    palette.selection
+                } else {
+                    palette.card
+                })
+                .border_1()
+                .border_color(palette.line)
+                .text_color(palette.text)
             })
-            .text_color(if active { palette.accent } else { palette.sub })
-            .when(!active, |this| this.hover(|style| style.bg(palette.hover)))
+            .when(!active, |this| {
+                this.text_color(palette.muted)
+                    .hover(|style| style.bg(palette.hover_strong).text_color(palette.text))
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.set_file_view(mode, cx)))
             .child(icon(
                 icon_name,
-                if active { palette.accent } else { palette.sub },
+                if active { palette.text } else { palette.muted },
                 15.0,
             ))
             .into_any_element()
@@ -413,14 +449,15 @@ impl MainView {
             .flex()
             .items_center()
             .w_full()
-            .h(px(36.0))
+            .h(px(crate::components::HEADER_HEIGHT))
             .px(px(14.0))
-            .bg(palette.panel)
+            // 列头不再铺一条灰带：纸面本身就是底色，只靠一条发丝线
+            // 和下面的文件行分开，读起来才是"表头"而不是第二层工具栏。
             .border_b_1()
             .border_color(palette.line)
             .font_family(crate::theme::ui_font_family())
             .text_size(crate::theme::font_px(12.0))
-            .text_color(palette.muted);
+            .text_color(palette.sub);
         let mut order = self.settings.view.column_order.clone();
         for column in [
             SortColumn::Name,
@@ -1265,9 +1302,9 @@ impl MainView {
             .flex_shrink_0()
             .min_h_0()
             .font_family(crate::theme::ui_font_family())
+            // 纸面内部分栏：只保留发丝线，不铺底色。
             .border_l_1()
             .border_color(palette.line)
-            .bg(palette.page)
             .p(px(12.0))
             .flex()
             .flex_col()
@@ -1390,90 +1427,6 @@ impl MainView {
             )
             .into_any_element()
     }
-
-    pub(crate) fn render_status_bar(&mut self, _cx: &mut Context<Self>) -> AnyElement {
-        let palette = self.palette;
-        let active = self.active_progress();
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .font_family(crate::theme::ui_font_family())
-            .gap(px(20.0))
-            .h(px(34.0))
-            .px(px(14.0))
-            .bg(palette.bar)
-            .border_t_1()
-            .border_color(palette.line)
-            .text_size(crate::theme::font_px(12.5))
-            .text_color(palette.sub);
-
-        if let Some(archive) = &self.archive {
-            let indices = self.selected_indices();
-            let selected_count = indices.len();
-            let (selected_size, selected_compressed) = indices
-                .iter()
-                .filter_map(|index| archive.info.find(*index))
-                .filter(|entry| !entry.is_dir)
-                .fold((0u64, 0u64), |(size, compressed), entry| {
-                    (size + entry.size, compressed + entry.compressed_size)
-                });
-            let selection_label = if selected_count > 0 {
-                crate::i18n::tr_fmt(
-                    self.language,
-                    "已选择 {} 项 · 原始 {}（压缩后 {}）",
-                    &[
-                        &selected_count,
-                        &format_size(selected_size),
-                        &format_size(selected_compressed),
-                    ],
-                )
-            } else {
-                crate::i18n::tr_fmt(self.language, "{} 个对象", &[&archive.info.file_count()])
-            };
-            bar = bar.child(selection_label).child(crate::i18n::tr_fmt(
-                self.language,
-                "原始 {} → 压缩后 {}（压缩率 {}）",
-                &[
-                    &format_size(archive.info.total_size()),
-                    &format_size(archive.info.total_compressed()),
-                    &saved_ratio(archive.info.total_compressed(), archive.info.total_size()),
-                ],
-            ));
-        } else {
-            bar = bar.child(tr(self.language, "打开压缩包或新建压缩包"));
-        }
-
-        if let Some((phase, percent)) = active {
-            bar = bar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .w(px(72.0))
-                            .child(progress_bar(percent, &palette, palette.accent)),
-                    )
-                    .child(format!("{phase} {:.0}%", percent)),
-            );
-        }
-
-        bar.child(div().flex_1())
-            .child(
-                div()
-                    .text_size(crate::theme::font_px(12.0))
-                    .text_color(palette.muted)
-                    .child(if self.file_view == FileViewMode::Icons {
-                        tr(
-                            self.language,
-                            "双击进入 · F2 重命名 · Ctrl+E 解压 · 图标视图下 Ctrl+滚轮 缩放",
-                        )
-                    } else {
-                        tr(self.language, "双击进入 · F2 重命名 · Ctrl+E 解压")
-                    }),
-            )
-            .into_any_element()
-    }
 }
 
 fn push_tree_rows(
@@ -1580,14 +1533,6 @@ pub(crate) fn format_short_time(timestamp: Option<i64>) -> String {
         },
         _ => "—".to_string(),
     }
-}
-
-pub(crate) fn saved_ratio(compressed: u64, original: u64) -> String {
-    if original == 0 {
-        return "—".to_string();
-    }
-    let saved = (1.0 - compressed as f64 / original as f64) * 100.0;
-    format!("{:.0}%", saved.clamp(0.0, 100.0))
 }
 
 pub(crate) fn extension_label(path: &str) -> String {

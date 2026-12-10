@@ -354,10 +354,11 @@ impl QuickView {
         let settings = Settings::load();
         let theme_mode = ThemeMode::from_setting(&settings.view.theme);
         let skin = Skin::from_setting(&settings.view.theme_skin);
+        let accent = theme::parse_hex_color(&settings.view.theme_accent);
         let dark = theme_mode.is_dark(window.appearance());
         theme::set_ui_font_size(settings.view.font_size);
-        theme::apply(cx, dark, skin);
-        let palette = Palette::for_skin(dark, skin);
+        theme::apply(cx, dark, skin, accent);
+        let palette = Palette::for_skin(dark, skin).with_accent(accent);
         let language = Language::from_setting(&settings.general.language);
         let custom_titlebar = settings.view.use_custom_titlebar;
 
@@ -1520,10 +1521,8 @@ impl QuickView {
             .items_center()
             .h(px(crate::theme::TITLEBAR_HEIGHT))
             .pl(px(12.0))
-            .pr(px(0.0))
-            .bg(palette.bar)
-            .border_b_1()
-            .border_color(palette.line)
+            .pr(px(8.0))
+            // 标题栏直接落在 Mica 上：不铺底、不画下边线。
             .child(
                 div()
                     .flex()
@@ -1552,26 +1551,27 @@ impl QuickView {
                     .flex()
                     .items_center()
                     .h_full()
+                    .gap(px(crate::components::WIN_CONTROL_GAP))
                     .child(self.window_control(
                         "quick-min",
                         IconName::Minus,
                         WindowControlArea::Min,
                         false,
-                        crate::theme::TITLEBAR_HEIGHT,
+                        crate::components::WIN_CONTROL_SIZE,
                     ))
                     .child(self.window_control(
                         "quick-max",
                         max_icon,
                         WindowControlArea::Max,
                         false,
-                        crate::theme::TITLEBAR_HEIGHT,
+                        crate::components::WIN_CONTROL_SIZE,
                     ))
                     .child(self.window_control(
                         "quick-close",
                         IconName::X,
                         WindowControlArea::Close,
                         true,
-                        crate::theme::TITLEBAR_HEIGHT,
+                        crate::components::WIN_CONTROL_SIZE,
                     )),
             )
             .into_any_element()
@@ -1605,17 +1605,21 @@ impl QuickView {
             .id(id)
             .w(px(size))
             .h(px(size))
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
+            .rounded(px(8.0))
             .cursor_pointer()
-            .text_color(palette.text)
+            .text_color(palette.sub)
             .when(danger, |this| {
-                this.hover(|style| style.bg(palette.bad).text_color(palette.white))
+                this.hover(|style| style.bg(palette.bad).text_color(palette.accent_text))
             })
-            .when(!danger, |this| this.hover(|style| style.bg(palette.hover)))
+            .when(!danger, |this| {
+                this.hover(|style| style.bg(palette.hover_strong))
+            })
             .window_control_area(area)
-            .child(Icon::new(icon_name).size(px((size * 0.45).clamp(14.0, 16.0))));
+            .child(Icon::new(icon_name).size(px(crate::components::TOOLBAR_ICON_SIZE)));
 
         #[cfg(not(target_os = "windows"))]
         let control = control.on_click(move |_, window, _| match area {
@@ -1766,6 +1770,7 @@ impl QuickView {
             .flex_1()
             .min_h_0()
             .p(px(22.0))
+            .pt(px(12.0))
             .gap(px(12.0))
             .child(
                 div()
@@ -2054,6 +2059,7 @@ impl QuickView {
             .flex_1()
             .min_h_0()
             .p(px(22.0))
+            .pt(px(12.0))
             .gap(px(14.0))
             .child(
                 div()
@@ -2259,6 +2265,7 @@ impl QuickView {
             .flex_1()
             .min_h_0()
             .p(px(22.0))
+            .pt(px(12.0))
             .gap(px(12.0))
             .child(
                 div()
@@ -2434,6 +2441,7 @@ impl QuickView {
             .flex_1()
             .min_h_0()
             .p(px(22.0))
+            .pt(px(12.0))
             .gap(px(14.0))
             .child(
                 div()
@@ -2658,11 +2666,11 @@ impl QuickView {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .px(px(20.0))
-            .py(px(12.0))
             .border_t_1()
             .border_color(palette.line)
-            .bg(palette.bar)
+            .bg(palette.panel)
+            .px(px(20.0))
+            .py(px(12.0))
             .child(self.open_icon_button(
                 "quick-open-archive",
                 IconName::Archive,
@@ -2685,7 +2693,7 @@ impl QuickView {
             .child(
                 Button::new("quick-stop")
                     .label(self.localized("停止"))
-                    .outline()
+                    .danger()
                     .h(px(CONTROL_HEIGHT))
                     .px(px(16.0))
                     .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
@@ -2849,11 +2857,11 @@ impl QuickView {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .px(px(22.0))
-            .py(px(12.0))
             .border_t_1()
             .border_color(palette.line)
-            .bg(palette.bar)
+            .bg(palette.panel)
+            .px(px(22.0))
+            .py(px(12.0))
             .child(div().flex_1())
             .when_some(open.clone(), |this, path| {
                 this.child(
@@ -2894,6 +2902,7 @@ impl QuickView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .p(px(22.0))
+                    .pt(px(12.0))
                     .gap(px(14.0))
                     .child(
                         div()
@@ -3101,7 +3110,8 @@ impl Render for QuickView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(palette.bg)
+            // 与主窗口/功能窗口一致：壳层透 Mica，内容卡再浮上来。
+            .bg(palette.frame)
             .text_color(palette.text)
             .font_family(crate::theme::ui_font_family())
             .when_some(titlebar, |this, titlebar| this.child(titlebar))

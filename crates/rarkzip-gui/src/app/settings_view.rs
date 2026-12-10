@@ -1,4 +1,5 @@
 use gpui_kit::component::input::Input;
+use gpui_kit::component::tooltip::Tooltip;
 use rarkzip_engine::{ArchiveFormat, Codepage, HashAlgorithm, Settings};
 
 use crate::app::impls::ui::level_label;
@@ -19,49 +20,57 @@ impl MainView {
         let palette = self.palette;
         let page = self.settings_page;
 
+        // 导航是纸的左边一栏，不是另一张卡：不铺底、不描边。
+        // 宽度 208 是 dmrs 的那一档：再窄分类名会被截，再宽正文列就窄了。
         let mut nav = div()
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .w(px(200.0))
+            .w(px(208.0))
             .flex_none()
             .h_full()
-            .px(px(12.0))
-            .py(px(16.0))
-            .bg(palette.panel)
-            .border_r_1()
-            .border_color(palette.line)
-            .child(
-                div()
-                    .px(px(12.0))
-                    .pb(px(10.0))
-                    .text_size(crate::theme::font_px(11.5))
-                    .text_color(palette.muted)
-                    .child(crate::i18n::tr(self.language, "设置")),
-            );
+            .px(px(8.0))
+            .py(px(8.0));
+        // 分类分组：十个平铺的条目读起来是一串等重的清单，分组之后才有"章"的概念。
+        const GROUPS: [(usize, &str); 4] = [
+            (0, "基本"),
+            (3, "压缩与解压"),
+            (6, "外观与安全"),
+            (8, "其他"),
+        ];
         for (index, item) in SettingsPage::NAV_ORDER.into_iter().enumerate() {
+            if let Some((_, group)) = GROUPS.iter().find(|(start, _)| *start == index) {
+                nav = nav.child(
+                    div()
+                        .h(px(26.0))
+                        .px(px(10.0))
+                        .mt(px(if index == 0 { 0.0 } else { 10.0 }))
+                        .flex()
+                        .items_center()
+                        .text_size(crate::theme::font_px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.muted)
+                        .child(crate::i18n::tr(self.language, group)),
+                );
+            }
             let selected = item == page;
             nav = nav.child(
                 div()
                     .id(format!("settings-nav-{index}"))
                     .role(Role::Button)
                     .aria_label(item.label(self.language))
-                    .h(px(36.0))
-                    .px(px(14.0))
-                    .rounded(px(9.0))
-                    .relative()
+                    .h(px(34.0))
+                    .px(px(7.0))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
+                    .rounded(px(6.0))
                     .cursor_pointer()
-                    .text_size(crate::theme::font_px(13.5))
-                    .font_weight(if selected {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .text_size(crate::theme::font_px(13.0))
+                    // 选中用中性墨洗，不给强调色底：设置页里强调色只留给主按钮和
+                    // 已开启的开关。也不加粗——字重一变字宽就变，切分类时整列会抖。
                     .when(selected, |this| {
-                        this.bg(palette.accent_soft).text_color(palette.accent)
+                        this.bg(palette.selection).text_color(palette.text)
                     })
                     .when(!selected, |this| {
                         this.text_color(palette.sub)
@@ -79,11 +88,11 @@ impl MainView {
                     .child(icon(
                         settings_page_icon(item),
                         if selected {
-                            palette.accent
+                            palette.text
                         } else {
                             palette.muted
                         },
-                        16.0,
+                        15.0,
                     ))
                     .child(item.label(self.language)),
             );
@@ -106,15 +115,8 @@ impl MainView {
             SettingsPage::Hash => self.settings_hash(cx),
         };
 
-        let done = design::done_button(
-            &palette,
-            self.language,
-            cx.listener(|this, _, _, cx| {
-                this.page = Page::Main;
-                cx.notify();
-            }),
-        );
-
+        // 返回由标题栏的「← 返回」负责：设置页里的所有改动都是即时保存的，
+        // 页内再放一个"完成"只会在页面右上角多一块强调色。
         let trailing = if page == SettingsPage::Associations {
             div()
                 .flex()
@@ -138,10 +140,9 @@ impl MainView {
                         }
                     }),
                 ))
-                .child(done)
                 .into_any_element()
         } else {
-            done
+            div().into_any_element()
         };
 
         let content = if let Some(footer) = footer {
@@ -168,8 +169,24 @@ impl MainView {
             .flex_1()
             .min_h_0()
             .size_full()
-            .child(nav)
-            .child(content)
+            .min_w_0()
+            // 设置页整体是一张贴着标题栏的纸：左右和下留 paper_gap，
+            // 上边不留缝，Mica 只从两侧和底部露出来。
+            .child(
+                design::floating_card(&palette)
+                    // 设置页只靠 1px 发丝线分界，不加投影：整页是贴着标题栏的
+                    // 内容纸，不是浮在桌面上的弹层。
+                    .shadow_none()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(nav)
+                    // 目录与正文之间一条竖线，通到卡片上下边缘：两端都顶到边，
+                    // 两栏才像被这条线真正分开的一页。
+                    .child(div().w(px(1.0)).flex_none().h_full().bg(palette.line))
+                    .child(content),
+            )
             .into_any_element()
     }
 
@@ -262,6 +279,7 @@ impl MainView {
                 self.localized("隐藏不常用的按钮，保留核心工作流"),
                 Some(
                     design::secondary_icon_action(
+                        &palette,
                         "settings-toolbar-buttons",
                         self.localized("工具栏按钮…"),
                         IconName::SlidersHorizontal,
@@ -278,6 +296,7 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(design::section_label(&palette, self.localized("行为")))
             .child(card)
             .into_any_element()
     }
@@ -294,11 +313,10 @@ impl MainView {
         let smart_row = design::option_row(
             &palette,
             false,
-            design::check_box(
+            design::switch_box(
                 &palette,
                 "settings-smart",
                 smart,
-                false,
                 self.localized("智能解压"),
                 cx.listener(|this, _, _, cx| {
                     this.settings.extraction.smart = !this.settings.extraction.smart;
@@ -313,11 +331,10 @@ impl MainView {
         let parallel_row = design::option_row(
             &palette,
             false,
-            design::check_box(
+            design::switch_box(
                 &palette,
                 "settings-parallel",
                 parallel,
-                false,
                 self.localized("并行解压"),
                 cx.listener(|this, _, _, cx| {
                     this.settings.extraction.parallel = !this.settings.extraction.parallel;
@@ -332,11 +349,10 @@ impl MainView {
         let nested_row = design::option_row(
             &palette,
             true,
-            design::check_box(
+            design::switch_box(
                 &palette,
                 "settings-nested",
                 nested,
-                false,
                 self.localized("递归展开嵌套压缩包"),
                 cx.listener(|this, _, _, cx| {
                     this.settings.extraction.nested_enabled =
@@ -393,7 +409,12 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(design::section_label(&palette, self.localized("解压行为")))
             .child(toggle_card)
+            .child(design::section_label(
+                &palette,
+                self.localized("资源与编码"),
+            ))
             .child(
                 design::setting_card(&palette)
                     .flex()
@@ -493,6 +514,7 @@ impl MainView {
             ))
             .child(
                 div()
+                    .px(px(20.0))
                     .py(px(14.0))
                     .flex()
                     .flex_col()
@@ -540,7 +562,9 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(design::section_label(&palette, self.localized("压缩选项")))
             .child(toggles)
+            .child(design::section_label(&palette, self.localized("默认参数")))
             .child(fields)
             .into_any_element()
     }
@@ -550,11 +574,7 @@ impl MainView {
         let preview = self.settings.view.preview_enabled;
         let tree = self.settings.view.show_tree;
         let comment = self.settings.view.show_comment;
-        let status = self.settings.view.show_status;
         let theme_mode = ThemeMode::from_setting(&self.settings.view.theme);
-        let icon_size = self.settings.view.toolbar_icon_size.clamp(14.0, 24.0);
-        let bar_height = self.settings.view.toolbar_height.clamp(40.0, 64.0);
-        let font_size = self.settings.view.font_size.clamp(11.0, 17.0);
         let skin = self.skin;
 
         let theme_control = self.setting_select(
@@ -564,125 +584,91 @@ impl MainView {
             DropdownKind::SettingsTheme,
             cx,
         );
-        let skin_control = self.setting_select(
-            "settings-skin",
-            skin.label(self.language).to_string(),
-            150.0,
-            DropdownKind::SettingsSkin,
-            cx,
-        );
-
-        let icon_minus = self.setting_step(
-            "settings-icon-minus",
-            "−",
-            cx.listener(move |this, _, _, cx| {
-                this.settings.view.toolbar_icon_size = (icon_size - 2.0).max(14.0);
-                this.save_settings();
+        let custom_accent = crate::theme::parse_hex_color(&self.settings.view.theme_accent);
+        let custom_mode = self.accent_customizing;
+        let accent_label = match custom_accent {
+            Some(hex) => format!("#{hex:06X}"),
+            None => skin.label(self.language).to_string(),
+        };
+        let mut accent_dots = div().flex().items_center().gap(px(8.0));
+        for preset in crate::theme::Skin::ALL {
+            let selected = !custom_mode && preset == skin;
+            accent_dots = accent_dots.child(accent_dot(
+                &palette,
+                format!("settings-accent-{}", preset.as_setting()),
+                Some(preset.accent_hex(palette.dark)),
+                preset.label(self.language),
+                selected,
+                cx.listener(move |this, _, window, cx| this.set_skin(preset, window, cx)),
+            ));
+        }
+        accent_dots = accent_dots.child(accent_dot(
+            &palette,
+            "settings-accent-custom".to_string(),
+            custom_accent,
+            self.localized("自定义颜色"),
+            custom_mode,
+            cx.listener(|this, _, window, cx| {
+                this.accent_customizing = true;
+                // 自定义色以当前皮肤的实际强调色为种子，用户接着改比自己猜
+                // 一个色值快；已有自定义值时保留输入框里的内容。
+                if this.settings.view.theme_accent.is_empty() {
+                    let seed = this.skin.accent_hex(this.palette.dark);
+                    let text = format!("#{seed:06X}");
+                    this.accent_input.update(cx, |state, cx| {
+                        state.set_value(text.clone(), window, cx);
+                    });
+                    this.apply_accent_text(text, cx);
+                }
                 cx.notify();
             }),
-        );
-        let icon_plus = self.setting_step(
-            "settings-icon-plus",
-            "＋",
-            cx.listener(move |this, _, _, cx| {
-                this.settings.view.toolbar_icon_size = (icon_size + 2.0).min(24.0);
-                this.save_settings();
-                cx.notify();
-            }),
-        );
-        let icon_control = div()
+        ));
+        let accent_block = div()
             .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(icon_minus)
+            .flex_col()
+            .gap(px(10.0))
+            .px(px(20.0))
+            .py(px(14.0))
             .child(
                 div()
-                    .w(px(56.0))
-                    .text_center()
-                    .font_family("Cascadia Mono")
-                    .text_size(crate::theme::font_px(12.5))
-                    .text_color(palette.sub)
-                    .child(format!("{icon_size:.0} px")),
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(crate::theme::font_px(13.0))
+                                    .text_color(palette.text)
+                                    .child(self.localized("强调色")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(crate::theme::font_px(12.0))
+                                    .text_color(palette.muted)
+                                    .child(
+                                        self.localized("选中行、开关、进度条与焦点边框使用的颜色"),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .font_family("Cascadia Mono")
+                            .text_size(crate::theme::font_px(11.5))
+                            .text_color(palette.muted)
+                            .child(accent_label),
+                    ),
             )
-            .child(icon_plus)
-            .child(
-                div()
-                    .ml(px(6.0))
-                    .child(icon(IconName::Folder, palette.sub, icon_size)),
-            )
-            .into_any_element();
-        let bar_minus = self.setting_step(
-            "settings-toolbar-height-minus",
-            "−",
-            cx.listener(move |this, _, _, cx| {
-                this.settings.view.toolbar_height = (bar_height - 4.0).max(40.0);
-                this.save_settings();
-                cx.notify();
-            }),
-        );
-        let bar_plus = self.setting_step(
-            "settings-toolbar-height-plus",
-            "＋",
-            cx.listener(move |this, _, _, cx| {
-                this.settings.view.toolbar_height = (bar_height + 4.0).min(64.0);
-                this.save_settings();
-                cx.notify();
-            }),
-        );
-        let bar_control = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(bar_minus)
-            .child(
-                div()
-                    .w(px(56.0))
-                    .text_center()
-                    .font_family("Cascadia Mono")
-                    .text_size(crate::theme::font_px(12.5))
-                    .text_color(palette.sub)
-                    .child(format!("{bar_height:.0} px")),
-            )
-            .child(bar_plus)
-            .into_any_element();
-
-        let font_minus = self.setting_step(
-            "settings-font-size-minus",
-            "−",
-            cx.listener(move |this, _, window, cx| {
-                this.apply_ui_font_size((font_size - 1.0).max(11.0), window, cx);
-            }),
-        );
-        let font_plus = self.setting_step(
-            "settings-font-size-plus",
-            "＋",
-            cx.listener(move |this, _, window, cx| {
-                this.apply_ui_font_size((font_size + 1.0).min(17.0), window, cx);
-            }),
-        );
-        let font_control = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(font_minus)
-            .child(
-                div()
-                    .w(px(56.0))
-                    .text_center()
-                    .font_family("Cascadia Mono")
-                    .text_size(crate::theme::font_px(12.5))
-                    .text_color(palette.sub)
-                    .child(format!("{font_size:.0} px")),
-            )
-            .child(font_plus)
-            .child(
-                div()
-                    .ml(px(6.0))
-                    .text_size(px(font_size))
-                    .text_color(palette.text)
-                    .child(self.localized("Aa 示例")),
-            )
-            .into_any_element();
+            .child(accent_dots)
+            .when(custom_mode, |this| {
+                this.child(div().w(px(180.0)).child(crate::components::control_height(
+                    Input::new(&self.accent_input).text_size(crate::theme::body()),
+                )))
+            });
 
         let custom_titlebar = self.settings.view.use_custom_titlebar;
         let toggles = design::setting_card(&palette)
@@ -743,20 +729,6 @@ impl MainView {
                 self.localized("显示注释面板"),
                 self.localized("显示归档注释面板"),
                 None,
-            ))
-            .child(design::option_row(
-                &palette,
-                true,
-                self.setting_check_box(
-                    "settings-status",
-                    self.localized("显示状态栏"),
-                    status,
-                    |settings, value| settings.view.show_status = value,
-                    cx,
-                ),
-                self.localized("显示状态栏"),
-                self.localized("显示底部状态栏"),
-                None,
             ));
 
         let fields = design::setting_card(&palette)
@@ -768,36 +740,16 @@ impl MainView {
                 crate::i18n::tr(self.language, "外观"),
                 theme_control,
             ))
-            .child(design::field_row(
-                &palette,
-                false,
-                crate::i18n::tr(self.language, "主题皮肤"),
-                skin_control,
-            ))
-            .child(design::field_row(
-                &palette,
-                false,
-                crate::i18n::tr(self.language, "工具栏图标大小"),
-                icon_control,
-            ))
-            .child(design::field_row(
-                &palette,
-                false,
-                crate::i18n::tr(self.language, "工具栏高度"),
-                bar_control,
-            ))
-            .child(design::field_row(
-                &palette,
-                true,
-                crate::i18n::tr(self.language, "界面字号"),
-                font_control,
-            ));
+            .child(accent_block);
 
         let columns = design::setting_card(&palette)
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(12.0))
+            .gap(px(24.0))
+            .px(px(20.0))
+            .py(px(12.0))
+            .min_h(px(58.0))
             .child(
                 div()
                     .flex()
@@ -817,6 +769,7 @@ impl MainView {
                     ),
             )
             .child(design::secondary_icon_action(
+                &palette,
                 "settings-columns",
                 crate::i18n::tr(self.language, "列设置…"),
                 IconName::Columns3,
@@ -828,8 +781,11 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(design::section_label(&palette, self.localized("显示")))
             .child(toggles)
+            .child(design::section_label(&palette, self.localized("主题")))
             .child(fields)
+            .child(design::section_label(&palette, self.localized("列表")))
             .child(columns)
             .into_any_element()
     }
@@ -989,6 +945,7 @@ impl MainView {
                     .items_center()
                     .justify_between()
                     .gap(px(14.0))
+                    .px(px(20.0))
                     .py(px(14.0))
                     .border_b_1()
                     .border_color(palette.line)
@@ -1014,6 +971,7 @@ impl MainView {
                     .items_center()
                     .justify_between()
                     .gap(px(14.0))
+                    .px(px(20.0))
                     .py(px(14.0))
                     .child(
                         div()
@@ -1036,7 +994,10 @@ impl MainView {
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(12.0))
+            .gap(px(24.0))
+            .px(px(20.0))
+            .py(px(12.0))
+            .min_h(px(58.0))
             .child(
                 div()
                     .flex()
@@ -1061,6 +1022,7 @@ impl MainView {
                     .items_center()
                     .gap(px(10.0))
                     .child(design::secondary_icon_action(
+                        &palette,
                         "settings-export",
                         self.localized("导出设置"),
                         IconName::Upload,
@@ -1070,6 +1032,7 @@ impl MainView {
                         }),
                     ))
                     .child(design::secondary_icon_action(
+                        &palette,
                         "settings-import",
                         self.localized("导入设置"),
                         IconName::Download,
@@ -1084,8 +1047,11 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(design::section_label(&palette, self.localized("行为")))
             .child(toggles)
+            .child(design::section_label(&palette, self.localized("目录")))
             .child(paths)
+            .child(design::section_label(&palette, self.localized("设置文件")))
             .child(actions)
             .into_any_element()
     }
@@ -1118,7 +1084,7 @@ impl MainView {
                         .font_weight(FontWeight::SEMIBOLD)
                 })
                 .when(!selected, |this| {
-                    this.bg(palette.bg)
+                    this.bg(transparent_black())
                         .text_color(palette.text)
                         .hover(|style| style.border_color(palette.accent))
                 })
@@ -1132,11 +1098,6 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(design::panel_title(
-                &palette,
-                IconName::Globe,
-                crate::i18n::tr(current, "界面语言"),
-            ))
             .child(
                 div().flex().flex_wrap().gap(px(6.0)).children(
                     Language::ALL
@@ -1158,11 +1119,6 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(design::panel_title(
-                &palette,
-                IconName::BookOpen,
-                crate::i18n::tr(current, "语言包"),
-            ))
             .child(
                 div()
                     .text_size(crate::theme::font_px(12.5))
@@ -1178,7 +1134,9 @@ impl MainView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .child(design::section_label(&palette, self.localized("界面语言")))
             .child(language_card)
+            .child(design::section_label(&palette, self.localized("语言包")))
             .child(pack_card)
             .into_any_element()
     }
@@ -1380,7 +1338,8 @@ impl MainView {
                 ),
             ],
         );
-        let algorithms_card = design::card(&palette).child(menu_grid(&palette, algorithm_rows, 4));
+        let algorithms_card =
+            design::setting_card(&palette).child(menu_grid(&palette, algorithm_rows, 4));
 
         let display_rows = vec![
             menu_check_row(
@@ -1412,7 +1371,8 @@ impl MainView {
             tr(language, "哈希窗口中的呈现方式"),
             Vec::new(),
         );
-        let display_card = design::card(&palette).child(menu_grid(&palette, display_rows, 2));
+        let display_card =
+            design::setting_card(&palette).child(menu_grid(&palette, display_rows, 2));
 
         let export_rows = vec![
             menu_check_row(
@@ -1455,7 +1415,7 @@ impl MainView {
             tr(language, "导出格式与文件内容行为"),
             Vec::new(),
         );
-        let export_card = design::card(&palette).child(menu_grid(&palette, export_rows, 2));
+        let export_card = design::setting_card(&palette).child(menu_grid(&palette, export_rows, 2));
 
         let behavior_rows = vec![
             menu_check_row(
@@ -1488,7 +1448,8 @@ impl MainView {
             tr(language, "自动计算与资源管理器集成"),
             Vec::new(),
         );
-        let behavior_card = design::card(&palette).child(menu_grid(&palette, behavior_rows, 2));
+        let behavior_card =
+            design::setting_card(&palette).child(menu_grid(&palette, behavior_rows, 2));
 
         let note = design::card_note(
             &palette,
@@ -1498,6 +1459,7 @@ impl MainView {
         div()
             .flex()
             .flex_col()
+            .gap(px(14.0))
             .child(algorithms_head)
             .child(algorithms_card)
             .child(display_head)
@@ -1529,7 +1491,7 @@ impl MainView {
         let thumbnail_skip_scanlation = self.settings.integration.thumbnail.skip_scanlation;
         let thumbnail_natural_sort = self.settings.integration.thumbnail.natural_sort;
 
-        let status_card = design::card(&palette)
+        let status_card = design::setting_card(&palette)
             .flex()
             .items_center()
             .gap(px(14.0))
@@ -1621,6 +1583,7 @@ impl MainView {
                         }),
                     ))
                     .child(design::secondary_action(
+                        &palette,
                         "cm-uninstall",
                         self.localized("卸载"),
                         cx.listener(|this, _, _, cx| {
@@ -1718,6 +1681,7 @@ impl MainView {
                     }),
             )
             .child(design::secondary_action(
+                &palette,
                 "cm-folder",
                 self.localized("浏览…"),
                 cx.listener(|this, _, _, cx| {
@@ -1733,7 +1697,7 @@ impl MainView {
                     cx.notify();
                 }),
             ));
-        let double_card = design::card(&palette)
+        let double_card = design::setting_card(&palette)
             .flex()
             .flex_col()
             .child(double_rows)
@@ -1870,7 +1834,7 @@ impl MainView {
                 cx.notify();
             }),
         );
-        let extract_card = design::card(&palette)
+        let extract_card = design::setting_card(&palette)
             .child(menu_grid(&palette, vec![extract_scope_row], 1))
             .child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line).flex_none())
             .child(menu_grid(&palette, extract_rows, 2));
@@ -1938,7 +1902,8 @@ impl MainView {
                 }),
             ));
         }
-        let compress_card = design::card(&palette).child(menu_grid(&palette, compress_rows, 2));
+        let compress_card =
+            design::setting_card(&palette).child(menu_grid(&palette, compress_rows, 2));
 
         let empty_head = menu_group_head(
             &palette,
@@ -1976,7 +1941,7 @@ impl MainView {
                 }),
             ));
         }
-        let empty_card = design::card(&palette).child(menu_grid(&palette, empty_rows, 1));
+        let empty_card = design::setting_card(&palette).child(menu_grid(&palette, empty_rows, 1));
 
         let other_head = menu_group_head(
             &palette,
@@ -2043,7 +2008,7 @@ impl MainView {
                 }),
             ),
         ];
-        let other_card = design::card(&palette).child(menu_grid(&palette, other_rows, 2));
+        let other_card = design::setting_card(&palette).child(menu_grid(&palette, other_rows, 2));
 
         let integration_head = menu_group_head(
             &palette,
@@ -2224,7 +2189,7 @@ impl MainView {
             ),
         ];
 
-        let integration_card = design::card(&palette)
+        let integration_card = design::setting_card(&palette)
             .child(menu_grid(&palette, vec![preview_row], 1))
             .child(div().h(px(1.0)).mx(px(20.0)).bg(palette.line).flex_none())
             .child(menu_grid(&palette, vec![thumbnail_master], 1))
@@ -2249,6 +2214,7 @@ impl MainView {
         div()
             .flex()
             .flex_col()
+            .gap(px(14.0))
             .child(status_card)
             .child(menu_group_head(
                 &palette,
@@ -2278,7 +2244,10 @@ impl MainView {
 
         // 一张卡承载全部格式，用分段头 + 分隔线区分类型；
         // 避免四张卡片叠在一起、每组再各自套一层圆角与边框。
-        let mut card = design::card(&palette).flex().flex_col().overflow_hidden();
+        let mut card = design::setting_card(&palette)
+            .flex()
+            .flex_col()
+            .overflow_hidden();
 
         for (index, (name, extensions)) in ASSOCIATION_GROUPS.iter().enumerate() {
             let group_count = extensions.len();
@@ -2554,6 +2523,7 @@ impl MainView {
                     .items_center()
                     .gap(px(8.0))
                     .child(design::secondary_action(
+                        &palette,
                         "assoc-basic",
                         self.localized("基础类型"),
                         cx.listener(|this, _, _, cx| {
@@ -2568,6 +2538,7 @@ impl MainView {
                         }),
                     ))
                     .child(design::secondary_action(
+                        &palette,
                         "assoc-all",
                         self.localized("全选"),
                         cx.listener(|this, _, _, cx| {
@@ -2577,6 +2548,7 @@ impl MainView {
                         }),
                     ))
                     .child(design::secondary_action(
+                        &palette,
                         "assoc-none",
                         self.localized("取消全选"),
                         cx.listener(|this, _, _, cx| {
@@ -2604,11 +2576,10 @@ impl MainView {
     {
         let palette = self.palette;
         let entity = cx.entity();
-        design::check_box(
+        design::switch_box(
             &palette,
             id,
             checked,
-            false,
             crate::i18n::tr(self.language, label),
             move |_, _, app| {
                 entity.update(app, |this, cx| {
@@ -2658,43 +2629,6 @@ impl MainView {
             .child(icon(IconName::ChevronDown, palette.muted, 14.0))
             .into_any_element();
         self.track_dropdown(kind, control, cx)
-    }
-
-    fn setting_step(
-        &self,
-        id: &'static str,
-        label: &'static str,
-        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> AnyElement {
-        let palette = self.palette;
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(label)
-            .w(px(crate::components::CONTROL_HEIGHT))
-            .h(px(crate::components::CONTROL_HEIGHT))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(palette.line)
-            .bg(palette.panel)
-            .text_size(crate::theme::font_px(14.0))
-            .cursor_pointer()
-            .hover(|style| style.bg(palette.hover))
-            .on_click(on_click)
-            .child(label)
-            .into_any_element()
-    }
-
-    fn apply_ui_font_size(&mut self, size: f32, _window: &mut Window, cx: &mut Context<Self>) {
-        let size = size.clamp(11.0, 17.0);
-        self.settings.view.font_size = size;
-        crate::theme::set_ui_font_size(size);
-        crate::theme::apply(cx, self.palette.dark, self.skin);
-        self.save_settings();
-        cx.notify();
     }
 }
 
@@ -2768,22 +2702,24 @@ fn menu_group_head(
     hint: &'static str,
     actions: Vec<AnyElement>,
 ) -> AnyElement {
+    // 分组标题缩进 20，与分组内行的左边缘对齐；标题尺寸和
+    // `section_label` 一致，不再单独用 15px 的"小页面标题"。
+    // 上下留白交给页面容器的 gap，这里不再自带 margin。
     div()
         .flex()
         .items_baseline()
         .gap(px(10.0))
-        .mt(px(18.0))
-        .mb(px(8.0))
+        .pl(px(20.0))
         .child(
             div()
-                .text_size(crate::theme::font_px(15.0))
+                .text_size(crate::theme::font_px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.text)
+                .text_color(palette.sub)
                 .child(title),
         )
         .child(
             div()
-                .text_size(crate::theme::font_px(12.0))
+                .text_size(crate::theme::font_px(11.5))
                 .text_color(palette.muted)
                 .child(hint),
         )
@@ -2960,6 +2896,57 @@ fn all_association_extensions() -> Vec<String> {
 ///
 /// 未选中时不着色、不描边，只在悬停时浮出底色；选中时才用强调色描边 +
 /// 淡底。79 个格子如果都带边框和胶囊圆角，整页会变成一片“按钮墙”。
+/// 强调色色点：26px 色块 + 选中时外面一圈 2px 的文字色圆环。
+/// 圆环透明时也保留占位，切换选中不会让整排色点位移。
+fn accent_dot(
+    palette: &Palette,
+    id: impl Into<ElementId>,
+    fill: Option<u32>,
+    label: &'static str,
+    selected: bool,
+    onclick: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .w(px(30.0))
+        .h(px(30.0))
+        .flex_none()
+        .rounded(px(99.0))
+        .border(px(2.0))
+        .border_color(if selected {
+            palette.text
+        } else {
+            palette.text.opacity(0.0)
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+        .when(!selected, |this| {
+            this.hover(|style| style.border_color(palette.line_strong))
+        })
+        .on_click(onclick)
+        .child(
+            div()
+                .w(px(22.0))
+                .h(px(22.0))
+                .rounded(px(99.0))
+                .border_1()
+                .border_color(palette.line_strong)
+                .bg(fill.map(crate::theme::color).unwrap_or(palette.panel))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(fill.is_none(), |this| {
+                    this.child(icon(IconName::Plus, palette.muted, 12.0))
+                }),
+        )
+        .into_any_element()
+}
+
 fn association_cell(
     palette: &Palette,
     extension: &str,
@@ -2981,12 +2968,12 @@ fn association_cell(
         .rounded(px(crate::theme::RADIUS_SM))
         .border_1()
         .border_color(if selected {
-            palette.accent
+            palette.accent_soft
         } else {
-            palette.card
+            palette.line
         })
         .bg(if selected {
-            palette.accent_soft
+            palette.accent_softer
         } else {
             palette.card
         })

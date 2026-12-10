@@ -532,6 +532,11 @@ fn en(zh: &'static str) -> &'static str {
         "琥珀" => "Amber",
         "玫瑰" => "Rose",
         "石板灰" => "Slate",
+        "强调色" => "Accent color",
+        "选中行、开关、进度条与焦点边框使用的颜色" => {
+            "Used for selected rows, switches, progress bars and focus borders"
+        }
+        "自定义颜色" => "Custom color",
         "已选择 {} 项 · 原始 {}（压缩后 {}）" => "{} selected · Original {} (compressed {})",
         "{} 个对象" => "{} objects",
         "原始 {} → 压缩后 {}（压缩率 {}）" => "Original {} → Compressed {} ({} saved)",

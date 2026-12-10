@@ -10,6 +10,7 @@ mod clipboard;
 mod components;
 mod design;
 mod i18n;
+mod material;
 mod quick;
 mod task;
 mod theme;
@@ -228,7 +229,17 @@ fn main() -> std::process::ExitCode {
         )
     };
     let custom_titlebar = settings.view.use_custom_titlebar;
-    let window_background = WindowBackgroundAppearance::Opaque;
+    // 材质深浅要在建窗口时就知道，先取出来；窗口回调里不能再借 `settings` 的整份拷贝。
+    let theme_for_material = settings.view.theme.clone();
+    // 能用 Mica 就交给 DWM 画材质底，否则保持不透明。
+    // `theme::window_background` 会在 Win10 等不支持的机器上自动退回 `Opaque`。
+    // 主窗口用 Mica Alt（着色更明显），快速窗口和独立功能窗口保持普通 Mica。
+    let mica_alt = quick_action.is_none() && feature_window.is_none();
+    let window_background = if mica_alt {
+        theme::window_background_alt()
+    } else {
+        theme::window_background()
+    };
     let window_title = if quick_action.is_some() {
         "RarkZip"
     } else {
@@ -281,11 +292,21 @@ fn main() -> std::process::ExitCode {
             let feature = feature_window;
             if let Some(action) = quick_action.clone() {
                 gpui_kit::open_window(options, cx, move |window, cx| {
+                    // 建视图之前先把底材开起来：第一帧就该是最终材质，否则会先闪一下白底。
+                    // 深浅要跟着实际主题走，否则深色界面会压在浅色 Mica 上。
+                    let dark = theme::ThemeMode::from_setting(&theme_for_material)
+                        .is_dark(window.appearance());
+                    material::setup(material::hwnd_of(window), dark, false);
                     cx.new(|cx| quick::QuickView::new(window, cx, action.clone()))
                 })
                 .expect("failed to open RarkZip quick window");
             } else {
                 gpui_kit::open_window(options, cx, move |window, cx| {
+                    // 建视图之前先把底材开起来：第一帧就该是最终材质，否则会先闪一下白底。
+                    // 深浅要跟着实际主题走，否则深色界面会压在浅色 Mica 上。
+                    let dark = theme::ThemeMode::from_setting(&theme_for_material)
+                        .is_dark(window.appearance());
+                    material::setup(material::hwnd_of(window), dark, mica_alt);
                     cx.new(|cx| match feature {
                         Some(feature) => {
                             let sources = if matches!(feature, app::FeatureWindow::Hash) {

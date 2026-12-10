@@ -54,8 +54,13 @@ impl MainView {
                 self.theme_mode = ThemeMode::from_setting(&self.settings.view.theme);
                 let dark = self.theme_mode.is_dark(window.appearance());
                 self.skin = Skin::from_setting(&self.settings.view.theme_skin);
-                theme::apply(cx, dark, self.skin);
-                self.palette = Palette::for_skin(dark, self.skin);
+                let accent = theme::parse_hex_color(&self.settings.view.theme_accent);
+                theme::apply(cx, dark, self.skin, accent);
+                self.palette = Palette::for_skin(dark, self.skin).with_accent(accent);
+                self.accent_customizing = !self.settings.view.theme_accent.trim().is_empty();
+                self.accent_input.update(cx, |state, cx| {
+                    state.set_value(self.settings.view.theme_accent.clone(), window, cx);
+                });
                 self.settings_page = SettingsPage::ALL
                     .get(self.settings.ui.settings_page)
                     .copied()
