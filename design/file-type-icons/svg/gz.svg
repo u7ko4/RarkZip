@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img">
+  <title>GZip 压缩流</title>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="59" y="16" width="10" height="20" rx="5" fill="#0C7C72"/><path d="M44 36L64 58L84 36" fill="none" stroke="#0C7C72" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><rect x="40" y="64" width="48" height="8" rx="4" fill="#0C7C72"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#0C7C72"/>
+  <text x="48.0" y="48.0" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="20" font-weight="700" letter-spacing="0.20" fill="#FFFFFF">GZ</text>
+</svg>

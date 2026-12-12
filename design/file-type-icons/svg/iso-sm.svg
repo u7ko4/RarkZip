@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img">
+  <title>ISO 光盘映像</title>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#3E4756"/>
+</svg>

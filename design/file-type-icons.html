@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RarkZip · 文件类型图标系统</title>
+<style>
+  :root{
+    --ground:#F3F3F3; --surface:#FBFBFB; --overlay:#FFFFFF; --deep:#1E1F22;
+    --ink:#1B1B1B; --accent:#2F6FED;
+    --line:rgba(27,27,27,.10); --line-strong:rgba(27,27,27,.20);
+    --ink-2:rgba(27,27,27,.74); --ink-3:rgba(27,27,27,.52); --ink-4:rgba(27,27,27,.34);
+    --wash:rgba(27,27,27,.045);
+    --card-shadow:0 1px 2px rgba(27,27,27,.06), 0 8px 24px rgba(27,27,27,.04);
+    --grid-line:rgba(27,27,27,.09);
+  }
+  html[data-theme="dark"]{
+    --ground:#101012; --surface:#18191B; --overlay:#222326; --deep:#0C0D0E;
+    --ink:#CDD0D5; --accent:#8FB4FF;
+    --line:rgba(205,208,213,.10); --line-strong:rgba(205,208,213,.20);
+    --ink-2:rgba(205,208,213,.76); --ink-3:rgba(205,208,213,.54); --ink-4:rgba(205,208,213,.36);
+    --wash:rgba(205,208,213,.055);
+    --card-shadow:0 1px 2px rgba(0,0,0,.5), 0 12px 32px rgba(0,0,0,.35);
+    --grid-line:rgba(205,208,213,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--ground); color:var(--ink);
+    font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+    font-size:13.5px; line-height:1.75;
+    -webkit-font-smoothing:antialiased;
+    transition:background .3s ease, color .3s ease;
+  }
+  .wrap{max-width:1120px; margin:0 auto; padding:0 32px 120px}
+  code,.mono{font-family:"Cascadia Mono",Consolas,monospace; font-variant-ligatures:none}
+
+  /* ---------------- header ---------------- */
+  header{padding:76px 0 0; position:relative}
+  .kicker{
+    font-size:11px; letter-spacing:.17em; text-transform:uppercase;
+    color:var(--ink-3); font-weight:600;
+  }
+  .head-grid{display:grid; grid-template-columns:1fr auto; gap:56px; align-items:start; margin-top:26px}
+  h1{
+    font-size:40px; line-height:1.16; font-weight:600; letter-spacing:-.02em;
+    margin:0 0 20px; text-wrap:balance;
+  }
+  h1 .ver{
+    font-family:"Cascadia Mono",monospace; font-size:12px; font-weight:500;
+    letter-spacing:0; color:var(--accent); vertical-align:super;
+    padding:2px 6px; border:1px solid var(--line-strong); border-radius:6px;
+    margin-left:10px;
+  }
+  .lede{font-size:15px; line-height:1.85; color:var(--ink-2); max-width:560px; margin:0}
+  .lede b{color:var(--ink); font-weight:600}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:24px}
+  .chip{
+    font-size:11.5px; color:var(--ink-2); padding:5px 10px; border-radius:7px;
+    background:var(--surface); border:1px solid var(--line);
+  }
+  .hero-icons{display:grid; grid-template-columns:repeat(2,104px); gap:12px}
+  .hero-icons .cell{
+    background:var(--ground); border:1px solid var(--line); border-radius:14px;
+    display:grid; place-items:center; height:104px; box-shadow:var(--card-shadow);
+  }
+  .theme-btn{
+    position:absolute; right:0; top:70px;
+    display:flex; gap:2px; padding:3px; border-radius:10px;
+    background:var(--surface); border:1px solid var(--line);
+  }
+  .theme-btn button{
+    all:unset; cursor:pointer; font-size:11.5px; padding:4px 10px; border-radius:7px;
+    color:var(--ink-3); font-family:inherit;
+  }
+  .theme-btn button[aria-pressed="true"]{background:var(--wash); color:var(--ink); font-weight:600}
+
+  /* ---------------- sections ---------------- */
+  section{margin-top:96px}
+  .sec-h{display:flex; align-items:baseline; gap:14px; margin-bottom:26px}
+  .sec-num{
+    font-family:"Cascadia Mono",monospace; font-size:11.5px; color:var(--accent);
+    letter-spacing:.04em; font-weight:600; padding-top:4px;
+  }
+  h2{font-size:21px; font-weight:600; letter-spacing:-.01em; margin:0}
+  .sec-note{margin-left:auto; font-size:12px; color:var(--ink-3); align-self:center}
+  .card{
+    background:var(--surface); border:1px solid var(--line); border-radius:14px;
+    box-shadow:var(--card-shadow);
+  }
+
+  /* principles */
+  .principles{display:grid; grid-template-columns:repeat(4,1fr); gap:16px}
+  .pr{padding:22px 20px 24px}
+  .pr .n{font-family:"Cascadia Mono",monospace; font-size:11px; color:var(--ink-4)}
+  .pr h3{font-size:14.5px; font-weight:600; margin:10px 0 8px; letter-spacing:.01em}
+  .pr p{margin:0; font-size:12.5px; line-height:1.7; color:var(--ink-2)}
+
+  /* anatomy */
+  .anatomy{display:grid; grid-template-columns:1fr 344px; gap:0; overflow:hidden}
+  .anatomy .figure{padding:18px 8px 18px 18px; display:grid; place-items:center}
+  .anatomy .figure svg{width:100%; height:auto; display:block}
+  .anatomy .side{border-left:1px solid var(--line); padding:8px 0}
+  .spec-item{display:flex; gap:14px; align-items:center; padding:16px 22px; border-bottom:1px solid var(--line)}
+  .spec-item:last-child{border-bottom:0}
+  .spec-item .mini{flex:0 0 46px; display:grid; place-items:center}
+  .spec-item h4{font-size:12.5px; font-weight:600; margin:0 0 3px}
+  .spec-item p{margin:0; font-size:11.5px; line-height:1.6; color:var(--ink-3)}
+  .paper-sample{
+    width:36px; height:46px; border-radius:6px; position:relative;
+    background:#FFFFFF; border:1.4px solid #CBD2DD; overflow:hidden;
+  }
+  .paper-sample::after{
+    content:""; position:absolute; right:-1px; top:-1px; width:11px; height:11px;
+    background:#E9EDF3; clip-path:polygon(0 0, 100% 100%, 0 100%);
+  }
+  .tag-sample{
+    width:34px; height:12px; background:#2F6FED; color:#FFFFFF;
+    border-radius:2px 0 6px 0; display:grid; place-items:center;
+    font-family:"Segoe UI",sans-serif; font-size:8px; font-weight:700; letter-spacing:.02em;
+  }
+
+  /* glyph vocabulary */
+  .glyph-strip{margin-top:16px; padding:22px 26px 24px}
+  .gs-head{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap}
+  .gs-head b{font-size:12.5px; font-weight:600}
+  .gs-head span{font-size:11.5px; color:var(--ink-4)}
+  .gs-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-top:18px}
+  .gs-cell{display:grid; justify-items:center; gap:5px; padding:12px 4px 10px; border-radius:10px}
+  .gs-cell:hover{background:var(--wash)}
+  .gs-cell .gname{font-size:11.5px; font-weight:600; margin-top:2px}
+  .gs-cell .guse{font-family:"Cascadia Mono",monospace; font-size:9.5px; color:var(--ink-4); text-align:center}
+
+  /* icon table */
+  .fam{margin-top:34px}
+  .fam:first-of-type{margin-top:0}
+  .fam-h{
+    display:flex; align-items:center; gap:10px;
+    font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-3); font-weight:600; padding-bottom:10px;
+  }
+  .fam-h .dot{width:7px; height:7px; border-radius:2px}
+  .fam-h .count{
+    font-family:"Cascadia Mono",monospace; letter-spacing:0; font-size:10px;
+    color:var(--ink-4); border:1px solid var(--line); border-radius:5px; padding:0 5px;
+  }
+  .fam-h .rule{width:24px; height:1px; background:var(--line)}
+  .fam-h .fn{font-size:11.5px; letter-spacing:0; text-transform:none; color:var(--ink-4); font-weight:400}
+  .fam-h .tail{flex:1; height:1px; background:var(--line)}
+  .row{
+    display:grid; grid-template-columns:72px 210px 1fr 128px; gap:20px; align-items:center;
+    padding:13px 6px; border-top:1px solid var(--line); border-radius:8px;
+  }
+  .row:hover{background:var(--wash)}
+  .row .ico{display:grid; place-items:center}
+  .row .name{font-size:13.5px; font-weight:600; letter-spacing:.01em}
+  .row .tags{display:flex; flex-wrap:wrap; gap:5px; margin-top:6px}
+  .tag{
+    font-family:"Cascadia Mono",monospace; font-size:10.5px; color:var(--ink-3);
+    background:var(--overlay); border:1px solid var(--line); border-radius:5px; padding:1px 5px;
+  }
+  .tag.key{color:var(--ink); border-color:var(--line-strong)}
+  .row .note{font-size:12px; line-height:1.65; color:var(--ink-3)}
+  .row .sizes{display:flex; align-items:flex-end; justify-content:flex-end; gap:9px}
+  .row .sizes figure{margin:0; display:grid; place-items:center; gap:3px}
+  .row .sizes figcaption{font-family:"Cascadia Mono",monospace; font-size:9px; color:var(--ink-4)}
+
+  /* ladder + dark */
+  .ladder{display:flex; align-items:flex-end; gap:36px; padding:30px 30px 22px; flex-wrap:wrap;
+    background:var(--ground)}
+  .ladder-items{display:flex; align-items:flex-end; gap:30px; flex-wrap:wrap}
+  .ladder-key{margin-left:auto; align-self:center; display:grid; gap:12px; padding-left:20px; border-left:1px solid var(--line)}
+  .ladder-key div{font-size:12px; color:var(--ink-2); line-height:1.6}
+  .ladder-key b{font-weight:600; color:var(--ink); font-size:12.5px}
+  .ladder-key span{font-size:11.5px; color:var(--ink-4)}
+  .ladder .ladder-items figure{margin:0; display:grid; justify-items:center; gap:10px}
+  .ladder figcaption{font-family:"Cascadia Mono",monospace; font-size:10px; color:var(--ink-4); white-space:nowrap}
+  .white-panel{
+    margin-top:16px; background:#FFFFFF; border:1px solid var(--line); border-radius:14px;
+    padding:22px 30px 18px;
+  }
+  .wlabel{font-size:11px; letter-spacing:.12em; color:var(--ink-3); margin-bottom:16px}
+  .whiterow{display:flex; flex-wrap:wrap; gap:13px; align-items:flex-end}
+  .whiterow .tiny{display:flex; flex-wrap:wrap; gap:9px; align-items:center; margin-left:14px; padding-left:14px; border-left:1px solid var(--line)}
+  .dark-panel{
+    margin-top:16px; background:var(--deep); border-radius:14px; padding:26px 30px 22px;
+    border:1px solid rgba(255,255,255,.06);
+  }
+  .dark-panel .label{font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:rgba(205,208,213,.45); margin-bottom:18px}
+  .dark-row{display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end}
+  .dark-row .tiny{display:flex; flex-wrap:wrap; gap:9px; align-items:center; margin-left:16px; padding-left:16px; border-left:1px solid rgba(255,255,255,.10)}
+  .tiny-lab{font-family:"Cascadia Mono",monospace; font-size:9.5px; color:rgba(205,208,213,.42); margin-right:2px}
+
+  /* palette */
+  .palette{display:grid; grid-template-columns:repeat(4,1fr); gap:14px}
+  .sw{padding:0; overflow:hidden}
+  .sw .fill{height:64px}
+  .sw .meta{padding:11px 13px 13px}
+  .sw .meta b{display:block; font-size:12.5px; font-weight:600}
+  .sw .meta span{font-family:"Cascadia Mono",monospace; font-size:10.5px; color:var(--ink-3); text-transform:uppercase}
+  .sw .meta em{display:block; font-style:normal; font-size:11px; color:var(--ink-4); margin-top:3px}
+
+  /* build notes */
+  .notes{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .note-card{padding:20px 22px}
+  .note-card h4{margin:0 0 8px; font-size:12.5px; font-weight:600; display:flex; gap:8px; align-items:center}
+  .note-card h4 .b{width:5px; height:5px; border-radius:1.5px; background:var(--accent)}
+  .note-card p{margin:0; font-size:12px; line-height:1.75; color:var(--ink-2)}
+  .note-card code{font-size:11px; background:var(--wash); padding:1px 5px; border-radius:4px}
+  .foot{margin-top:64px; padding-top:20px; border-top:1px solid var(--line); font-size:11.5px; color:var(--ink-4); display:flex; justify-content:space-between; gap:20px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="ft-zip" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="61" y="18" width="6" height="34" rx="3" fill="#2F6FED"/><rect x="52" y="20" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="23.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="27" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="30.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="34" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="37.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="41" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="44.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="48" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="51.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="55" width="24" height="16" rx="8" fill="#2F6FED"/><rect x="58" y="59" width="12" height="8" rx="4" fill="#FFFFFF"/><rect x="61.5" y="71" width="5" height="7" rx="2.5" fill="#2F6FED"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#2F6FED"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">ZIP</text>
+  </symbol>
+  <symbol id="ft-zip-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#2F6FED"/>
+  </symbol>
+  <symbol id="gl-zip" viewBox="0 0 128 128">
+  <rect x="61" y="18" width="6" height="34" rx="3" fill="#2F6FED"/><rect x="52" y="20" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="23.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="27" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="30.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="34" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="37.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="41" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="44.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="48" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="51.5" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="52" y="55" width="24" height="16" rx="8" fill="#2F6FED"/><rect x="58" y="59" width="12" height="8" rx="4" fill="#FFFFFF"/><rect x="61.5" y="71" width="5" height="7" rx="2.5" fill="#2F6FED"/>
+  </symbol>
+  <symbol id="ft-7z" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><path d="M40 24L56 46L40 68" fill="none" stroke="#5B3FD4" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M88 24L72 46L88 68" fill="none" stroke="#5B3FD4" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#5B3FD4"/>
+  <text x="48.0" y="48.0" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="20" font-weight="700" letter-spacing="0.20" fill="#FFFFFF">7Z</text>
+  </symbol>
+  <symbol id="ft-7z-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#5B3FD4"/>
+  </symbol>
+  <symbol id="gl-7z" viewBox="0 0 128 128">
+  <path d="M40 24L56 46L40 68" fill="none" stroke="#5B3FD4" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M88 24L72 46L88 68" fill="none" stroke="#5B3FD4" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="ft-rar" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="34" y="18" width="60" height="52" rx="8" fill="#C63B58"/><rect x="50" y="18" width="4.5" height="52" rx="0" fill="#FFFFFF"/><rect x="60" y="30" width="24" height="4.5" rx="2.25" fill="#FFFFFF"/><rect x="60" y="40" width="24" height="4.5" rx="2.25" fill="#FFFFFF"/><rect x="60" y="50" width="24" height="4.5" rx="2.25" fill="#FFFFFF"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#C63B58"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">RAR</text>
+  </symbol>
+  <symbol id="ft-rar-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#C63B58"/>
+  </symbol>
+  <symbol id="gl-rar" viewBox="0 0 128 128">
+  <rect x="34" y="18" width="60" height="52" rx="8" fill="#C63B58"/><rect x="50" y="18" width="4.5" height="52" rx="0" fill="#FFFFFF"/><rect x="60" y="30" width="24" height="4.5" rx="2.25" fill="#FFFFFF"/><rect x="60" y="40" width="24" height="4.5" rx="2.25" fill="#FFFFFF"/><rect x="60" y="50" width="24" height="4.5" rx="2.25" fill="#FFFFFF"/>
+  </symbol>
+  <symbol id="ft-tar" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="40" y="20" width="48" height="13" rx="5" fill="#5A6573"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#5A6573"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#5A6573"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#5A6573"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">TAR</text>
+  </symbol>
+  <symbol id="ft-tar-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#5A6573"/>
+  </symbol>
+  <symbol id="gl-tar" viewBox="0 0 128 128">
+  <rect x="40" y="20" width="48" height="13" rx="5" fill="#5A6573"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#5A6573"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#5A6573"/>
+  </symbol>
+  <symbol id="ft-iso" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><circle cx="64" cy="44" r="24" fill="#3E4756"/><circle cx="64" cy="44" r="8.5" fill="#FFFFFF"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#3E4756"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">ISO</text>
+  </symbol>
+  <symbol id="ft-iso-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#3E4756"/>
+  </symbol>
+  <symbol id="gl-iso" viewBox="0 0 128 128">
+  <circle cx="64" cy="44" r="24" fill="#3E4756"/><circle cx="64" cy="44" r="8.5" fill="#FFFFFF"/>
+  </symbol>
+  <symbol id="ft-001" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="32" y="22" width="16" height="46" rx="6" fill="#2F6FED"/><rect x="56" y="22" width="16" height="46" rx="6" fill="#2F6FED"/><rect x="80" y="22" width="16" height="46" rx="6" fill="#2F6FED"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#2F6FED"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">001</text>
+  </symbol>
+  <symbol id="ft-001-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#2F6FED"/>
+  </symbol>
+  <symbol id="gl-001" viewBox="0 0 128 128">
+  <rect x="32" y="22" width="16" height="46" rx="6" fill="#2F6FED"/><rect x="56" y="22" width="16" height="46" rx="6" fill="#2F6FED"/><rect x="80" y="22" width="16" height="46" rx="6" fill="#2F6FED"/>
+  </symbol>
+  <symbol id="ft-gz" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="59" y="16" width="10" height="20" rx="5" fill="#0C7C72"/><path d="M44 36L64 58L84 36" fill="none" stroke="#0C7C72" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><rect x="40" y="64" width="48" height="8" rx="4" fill="#0C7C72"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#0C7C72"/>
+  <text x="48.0" y="48.0" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="20" font-weight="700" letter-spacing="0.20" fill="#FFFFFF">GZ</text>
+  </symbol>
+  <symbol id="ft-gz-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#0C7C72"/>
+  </symbol>
+  <symbol id="gl-gz" viewBox="0 0 128 128">
+  <rect x="59" y="16" width="10" height="20" rx="5" fill="#0C7C72"/><path d="M44 36L64 58L84 36" fill="none" stroke="#0C7C72" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><rect x="40" y="64" width="48" height="8" rx="4" fill="#0C7C72"/>
+  </symbol>
+  <symbol id="ft-bz2" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="34" y="26" width="60" height="15" rx="7.5" fill="#A66A0F"/><rect x="34" y="47" width="60" height="15" rx="7.5" fill="#A66A0F"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#A66A0F"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">BZ2</text>
+  </symbol>
+  <symbol id="ft-bz2-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#A66A0F"/>
+  </symbol>
+  <symbol id="gl-bz2" viewBox="0 0 128 128">
+  <rect x="34" y="26" width="60" height="15" rx="7.5" fill="#A66A0F"/><rect x="34" y="47" width="60" height="15" rx="7.5" fill="#A66A0F"/>
+  </symbol>
+  <symbol id="ft-xz" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><g transform="rotate(45 64 44)"><rect x="38" y="37" width="52" height="14" rx="7" fill="#2E7D4F"/></g><g transform="rotate(-45 64 44)"><rect x="38" y="37" width="52" height="14" rx="7" fill="#2E7D4F"/></g></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#2E7D4F"/>
+  <text x="48.0" y="48.0" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="20" font-weight="700" letter-spacing="0.20" fill="#FFFFFF">XZ</text>
+  </symbol>
+  <symbol id="ft-xz-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#2E7D4F"/>
+  </symbol>
+  <symbol id="gl-xz" viewBox="0 0 128 128">
+  <g transform="rotate(45 64 44)"><rect x="38" y="37" width="52" height="14" rx="7" fill="#2E7D4F"/></g><g transform="rotate(-45 64 44)"><rect x="38" y="37" width="52" height="14" rx="7" fill="#2E7D4F"/></g>
+  </symbol>
+  <symbol id="ft-zst" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><path d="M70 16L46 50H61L54 74L82 40H66Z" fill="#0E6E8E"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#0E6E8E"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">ZST</text>
+  </symbol>
+  <symbol id="ft-zst-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#0E6E8E"/>
+  </symbol>
+  <symbol id="gl-zst" viewBox="0 0 128 128">
+  <path d="M70 16L46 50H61L54 74L82 40H66Z" fill="#0E6E8E"/>
+  </symbol>
+  <symbol id="ft-cab" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="30" y="24" width="68" height="13" rx="5" fill="#6B7280"/><rect x="38" y="40" width="52" height="33" rx="7" fill="#6B7280"/><rect x="55" y="49" width="18" height="7" rx="3.5" fill="#FFFFFF"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#6B7280"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">CAB</text>
+  </symbol>
+  <symbol id="ft-cab-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#6B7280"/>
+  </symbol>
+  <symbol id="gl-cab" viewBox="0 0 128 128">
+  <rect x="30" y="24" width="68" height="13" rx="5" fill="#6B7280"/><rect x="38" y="40" width="52" height="33" rx="7" fill="#6B7280"/><rect x="55" y="49" width="18" height="7" rx="3.5" fill="#FFFFFF"/>
+  </symbol>
+  <symbol id="ft-wim" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><circle cx="64" cy="30" r="18" fill="#6B7280"/><circle cx="64" cy="30" r="6" fill="#FFFFFF"/><rect x="36" y="54" width="56" height="10" rx="5" fill="#6B7280"/><rect x="42" y="66" width="44" height="10" rx="5" fill="#6B7280"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#6B7280"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">WIM</text>
+  </symbol>
+  <symbol id="ft-wim-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#6B7280"/>
+  </symbol>
+  <symbol id="gl-wim" viewBox="0 0 128 128">
+  <circle cx="64" cy="30" r="18" fill="#6B7280"/><circle cx="64" cy="30" r="6" fill="#FFFFFF"/><rect x="36" y="54" width="56" height="10" rx="5" fill="#6B7280"/><rect x="42" y="66" width="44" height="10" rx="5" fill="#6B7280"/>
+  </symbol>
+  <symbol id="ft-lzh" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="40" y="20" width="48" height="13" rx="5" fill="#6B7280"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#6B7280"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#6B7280"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#6B7280"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">LZH</text>
+  </symbol>
+  <symbol id="ft-lzh-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#6B7280"/>
+  </symbol>
+  <symbol id="gl-lzh" viewBox="0 0 128 128">
+  <rect x="40" y="20" width="48" height="13" rx="5" fill="#6B7280"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#6B7280"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#6B7280"/>
+  </symbol>
+  <symbol id="ft-zpaq" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="40" y="20" width="48" height="13" rx="5" fill="#6B7280"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#6B7280"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#6B7280"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#6B7280"/>
+  <text x="48.0" y="46.6" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="16" font-weight="700" letter-spacing="0.16" fill="#FFFFFF">ZPAQ</text>
+  </symbol>
+  <symbol id="ft-zpaq-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#6B7280"/>
+  </symbol>
+  <symbol id="gl-zpaq" viewBox="0 0 128 128">
+  <rect x="40" y="20" width="48" height="13" rx="5" fill="#6B7280"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#6B7280"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#6B7280"/>
+  </symbol>
+  <symbol id="ft-arj" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="40" y="20" width="48" height="13" rx="5" fill="#6B7280"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#6B7280"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#6B7280"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#6B7280"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">ARJ</text>
+  </symbol>
+  <symbol id="ft-arj-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#6B7280"/>
+  </symbol>
+  <symbol id="gl-arj" viewBox="0 0 128 128">
+  <rect x="40" y="20" width="48" height="13" rx="5" fill="#6B7280"/><rect x="34" y="36" width="60" height="13" rx="5" fill="#6B7280"/><rect x="28" y="52" width="72" height="13" rx="5" fill="#6B7280"/>
+  </symbol>
+  <symbol id="ft-asar" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><rect x="34" y="18" width="60" height="52" rx="13" fill="#6B7280"/><path d="M54 30L74 44L54 58" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#6B7280"/>
+  <text x="48.0" y="46.6" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="16" font-weight="700" letter-spacing="0.16" fill="#FFFFFF">ASAR</text>
+  </symbol>
+  <symbol id="ft-asar-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#6B7280"/>
+  </symbol>
+  <symbol id="gl-asar" viewBox="0 0 128 128">
+  <rect x="34" y="18" width="60" height="52" rx="13" fill="#6B7280"/><path d="M54 30L74 44L54 58" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="ft-enc" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <g transform="translate(64,88) scale(0.86) translate(-64,-45)"><path d="M50 44V34A14 14 0 0 1 78 34V44" fill="none" stroke="#23262B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><rect x="40" y="44" width="48" height="30" rx="7" fill="#23262B"/><circle cx="64" cy="56" r="4.5" fill="#FFFFFF"/><rect x="61.5" y="56" width="5" height="8" rx="2.5" fill="#FFFFFF"/></g>
+  <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#23262B"/>
+  <text x="48.0" y="47.3" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI','Microsoft YaHei UI',sans-serif" font-size="18" font-weight="700" letter-spacing="0.18" fill="#FFFFFF">ENC</text>
+  </symbol>
+  <symbol id="ft-enc-sm" viewBox="0 0 128 128">
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="#FFFFFF"/>
+  <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z" fill="none" stroke="#CBD2DD" stroke-width="1.4"/>
+  <path d="M84 4L110 30H84Z" fill="#E9EDF3"/>
+  <path d="M18 30H78V44A20 20 0 0 1 58 64H18Z" fill="#23262B"/>
+  </symbol>
+  <symbol id="gl-enc" viewBox="0 0 128 128">
+  <path d="M50 44V34A14 14 0 0 1 78 34V44" fill="none" stroke="#23262B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><rect x="40" y="44" width="48" height="30" rx="7" fill="#23262B"/><circle cx="64" cy="56" r="4.5" fill="#FFFFFF"/><rect x="61.5" y="56" width="5" height="8" rx="2.5" fill="#FFFFFF"/>
+  </symbol>
+</svg>
+
+<div class="wrap">
+
+  <header>
+    <div class="kicker">RarkZip · 设计规范 / 03</div>
+    <div class="theme-btn" role="group" aria-label="预览主题">
+      <button id="t-light" aria-pressed="true">浅色</button>
+      <button id="t-dark" aria-pressed="false">深色</button>
+    </div>
+    <div class="head-grid">
+      <div>
+        <h1>文件类型图标系统<span class="ver">v1</span></h1>
+        <p class="lede">
+          覆盖 17 种归档格式。<b>纸顶的色签</b>先报出扩展名，<b>下半区的图形</b>接着说是什么东西，
+          两者同色。全部实色：没有渐变、投影和高光——缩到 16px，剩下的正好是颜色。
+        </p>
+        <div class="chips">
+          <span class="chip">17 个格式 · 34 个文件</span>
+          <span class="chip">128 网格 / 矢量</span>
+          <span class="chip">16 – 256 px · 8 档</span>
+          <span class="chip">Windows 11 浅色 / 深色</span>
+        </div>
+      </div>
+      <div class="hero-icons" id="hero"></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="sec-num">01</span><h2>四条主张</h2><span class="sec-note">先立规则，再画图标</span></div>
+    <div class="principles">
+      <div class="card pr">
+        <div class="n">A</div>
+        <h3>一张纸，认所有格式</h3>
+        <p>17 个格式共用一条轮廓：92 × 120、圆角 8、右上折角 26，宽高比 0.77——竖着的一张纸，不是一块方卡片。轮廓负责“这是文件”，色签负责“哪一种”。</p>
+      </div>
+      <div class="card pr">
+        <div class="n">B</div>
+        <h3>色相分族</h3>
+        <p>17 个格式不做 17 种颜色，只分五族。稀有格式统一中性灰，常用格式自然浮上来——颜色是层级，不是装饰。</p>
+      </div>
+      <div class="card pr">
+        <div class="n">C</div>
+        <h3>扩展名在纸顶</h3>
+        <p>读文件列表是自上而下扫的，所以扩展名挂在纸的最上沿：色签 60 × 22，白字，2 字 20 / 3 字 18 / 4 字 16。</p>
+      </div>
+      <div class="card pr">
+        <div class="n">D</div>
+        <h3>一档降级</h3>
+        <p>≤24px 时图形和字标一起退出，色签向下延长到 64 补回面积。16px 下图形和文字都是糊的，不如只留色相。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="sec-num">02</span><h2>轮廓与网格</h2><span class="sec-note">所有尺寸共用同一条路径</span></div>
+    <div class="card anatomy">
+      <div class="figure">
+        <svg viewBox="0 0 620 430" role="img" aria-label="纸张结构标注图">
+          <defs>
+            <pattern id="agrid" width="8" height="8" patternUnits="userSpaceOnUse">
+              <path d="M8 0H0V8" fill="none" stroke="var(--grid-line)" stroke-width=".4"/>
+            </pattern>
+            <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0.6L7 4L0 7.4" fill="none" stroke="var(--ink-3)" stroke-width="1.1" stroke-linecap="round"/>
+            </marker>
+          </defs>
+
+          <g transform="translate(56,40) scale(2.4)">
+            <rect x="0" y="0" width="128" height="128" fill="url(#agrid)"/>
+            <path d="M26 4H84L110 30V116C110 119.6 105.6 124 102 124H26C22.4 124 18 119.6 18 116V12C18 8.4 22.4 4 26 4Z"
+                  fill="#FFFFFF" fill-opacity=".92" stroke="#2F6FED" stroke-width=".55"/>
+            <path d="M84 4L110 30H84Z" fill="#E9EDF3" stroke="#2F6FED" stroke-width=".45"/>
+            <g transform="translate(64,88) scale(0.86) translate(-64,-45)">
+              <rect x="61" y="18" width="6" height="34" rx="3" fill="#2F6FED"/>
+              <rect x="52" y="20" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="23.5" width="12" height="5" rx="2.5" fill="#2F6FED"/>
+              <rect x="52" y="27" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="30.5" width="12" height="5" rx="2.5" fill="#2F6FED"/>
+              <rect x="52" y="34" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="37.5" width="12" height="5" rx="2.5" fill="#2F6FED"/>
+              <rect x="52" y="41" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="44.5" width="12" height="5" rx="2.5" fill="#2F6FED"/>
+              <rect x="52" y="48" width="12" height="5" rx="2.5" fill="#2F6FED"/><rect x="64" y="51.5" width="12" height="5" rx="2.5" fill="#2F6FED"/>
+              <rect x="52" y="55" width="24" height="16" rx="8" fill="#2F6FED"/>
+              <rect x="58" y="59" width="12" height="8" rx="4" fill="#FFFFFF"/>
+              <rect x="61.5" y="71" width="5" height="7" rx="2.5" fill="#2F6FED"/>
+            </g>
+            <path d="M18 30H78V42A10 10 0 0 1 68 52H18Z" fill="#2F6FED"/>
+            <text x="48" y="47.6" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI',sans-serif"
+                  font-size="20" font-weight="700" fill="#FFFFFF">ZIP</text>
+          </g>
+          <rect x="56" y="40" width="307.2" height="307.2" fill="none" stroke="var(--line-strong)" stroke-width="1" stroke-dasharray="4 4"/>
+          <text x="360" y="30" text-anchor="end" font-size="10.5" fill="var(--ink-4)" font-family="Cascadia Mono, monospace">画板 128 × 128</text>
+
+          <!-- 折角 -->
+          <path d="M300 84.8L374 72" stroke="var(--ink-4)" stroke-width="1"/>
+          <circle cx="300" cy="84.8" r="2" fill="var(--accent)"/>
+          <text x="378" y="68" font-size="11" fill="var(--ink-2)" font-family="Cascadia Mono, monospace">折角 26</text>
+
+          <!-- 色签 -->
+          <path d="M243.2 138.4H374" stroke="var(--ink-4)" stroke-width="1" stroke-dasharray="3 3"/>
+          <circle cx="243.2" cy="138.4" r="2" fill="var(--accent)"/>
+          <text x="378" y="136" font-size="11" fill="var(--ink-2)" font-family="Cascadia Mono, monospace">色签 60 × 22</text>
+          <text x="378" y="151" font-size="10.5" fill="var(--ink-4)" font-family="Cascadia Mono, monospace">右端 R10 · 字标 20 / 18 / 16</text>
+
+          <!-- 主体图形 -->
+          <path d="M236 250H374" stroke="var(--ink-4)" stroke-width="1" stroke-dasharray="3 3"/>
+          <circle cx="236" cy="250" r="2" fill="var(--accent)"/>
+          <text x="378" y="246" font-size="11" fill="var(--ink-2)" font-family="Cascadia Mono, monospace">主体图形 · 族色</text>
+          <text x="378" y="261" font-size="10.5" fill="var(--ink-4)" font-family="Cascadia Mono, monospace">此刻是 ZIP 的拉链</text>
+
+          <!-- 高 120 -->
+          <g stroke="var(--ink-4)" stroke-width="1" stroke-dasharray="3 3">
+            <path d="M56 49.6H36"/><path d="M56 337.6H36"/>
+          </g>
+          <path d="M44 49.6V337.6" stroke="var(--ink-3)" stroke-width="1" marker-start="url(#ar)" marker-end="url(#ar)"/>
+          <text x="36" y="196" font-size="11" text-anchor="middle" fill="var(--ink-2)" font-family="Cascadia Mono, monospace"
+                transform="rotate(-90 36 196)">120</text>
+
+          <!-- 宽 92 -->
+          <g stroke="var(--ink-4)" stroke-width="1" stroke-dasharray="3 3">
+            <path d="M99.2 337.6V384"/><path d="M320 337.6V384"/>
+          </g>
+          <path d="M99.2 376H320" stroke="var(--ink-3)" stroke-width="1" marker-start="url(#ar)" marker-end="url(#ar)"/>
+          <text x="209.6" y="370" font-size="11" text-anchor="middle" fill="var(--ink-2)" font-family="Cascadia Mono, monospace">92</text>
+
+          <text x="56" y="420" font-size="10.5" fill="var(--ink-4)">蓝色为标注示意；成品：纸 #FFFFFF · 描边 #CBD2DD · 折角 #E9EDF3 · 色签与图形同族色</text>
+        </svg>
+      </div>
+      <div class="side">
+        <div class="spec-item">
+          <div class="mini"><div class="paper-sample"></div></div>
+          <div>
+            <h4>纸张 · 92 × 120</h4>
+            <p>圆角 8、右上折角 26、描边 1.4 单位 <code>#CBD2DD</code>。只交代纸边，不构成第二层轮廓。宽高比 0.77，取 7-Zip 一类归档图标的竖长比例。</p>
+          </div>
+        </div>
+        <div class="spec-item">
+          <div class="mini"><div class="tag-sample">ZIP</div></div>
+          <div>
+            <h4>色签 · 60 × 22</h4>
+            <p>悬在纸顶，左沿与纸边齐平（x 18 → 78），右端 <code>R10</code> 收弧，读作“贴上去的一枚签”。填族色，白字写扩展名。</p>
+          </div>
+        </div>
+        <div class="spec-item">
+          <div class="mini" id="mini-plate"></div>
+          <div>
+            <h4>主体图形 · 族色</h4>
+            <p>14 个形状按“这东西是什么”分配，缩至 0.86 落在下半区（中心 64, 88）。<b>与色签同色</b>，图和字互为印证。</p>
+          </div>
+        </div>
+        <div class="spec-item">
+          <div class="mini" id="mini-sm"></div>
+          <div>
+            <h4>紧凑版 · ≤ 24px</h4>
+            <p>图形与字标一起退出，色签向下延长到 64。只剩白纸 + 一块族色，靠色相认族。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card glyph-strip">
+      <div class="gs-head">
+        <b>主体图形词表</b>
+        <span>14 个形状，按“这东西是什么”分配；四档单流压缩各用一枚。缩略图按族色上色，正式图标同此。</span>
+      </div>
+      <div class="gs-grid" id="glyphs"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="sec-num">03</span><h2>全套图标</h2><span class="sec-note">17 种图形 · 应用里 56 个扩展名共用这套形状，字标各自不同</span></div>
+    <div id="table"></div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="sec-num">04</span><h2>尺寸阶梯与深色验证</h2><span class="sec-note">资源管理器不跟随应用主题，两套背景都要读得出来</span></div>
+    <div class="card ladder">
+      <div class="ladder-items" id="ladder"></div>
+      <div class="ladder-key">
+        <div><b>标准版</b> 28 – 256 px<br><span>纸 + 色签 + 主体图形；2 字 20 / 3 字 18 / 4 字 16</span></div>
+        <div><b>紧凑版</b> 16 – 24 px<br><span>去掉图形与字标，色签向下延长到 64；色相独自承担族别</span></div>
+      </div>
+    </div>
+    <div class="white-panel">
+      <div class="wlabel">白色纸面 #FFFFFF · 资源管理器列表底色，纸边独自撑住轮廓</div>
+      <div class="whiterow" id="whiterow"></div>
+    </div>
+    <div class="dark-panel">
+      <div class="label">深色纸面 #1E1F22 · 44px / 16px</div>
+      <div class="dark-row" id="darkrow"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="sec-num">05</span><h2>色板</h2><span class="sec-note">11 个色值，色签内白字对比度均 ≥ 4.4 : 1</span></div>
+    <div class="palette" id="palette"></div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="sec-num">06</span><h2>落地</h2><span class="sec-note">给实现阶段的六条约束</span></div>
+    <div class="notes">
+      <div class="card note-card">
+        <h4><span class="b"></span>ICO 九档</h4>
+        <p>256 / 128 / 64 / 48 / 40 / 32 用标准版，<code>16 / 20 / 24</code> 用紧凑版。全 PNG 帧，≥128 走 64 色调色板，一枚约 15 KB。</p>
+      </div>
+      <div class="card note-card">
+        <h4><span class="b"></span>一扩展名一文件</h4>
+        <p>编进 <code>rarkzip-shell</code>，首次注册解包到 <code>%LOCALAPPDATA%\RarkZip\icons\&lt;ext&gt;.ico</code>。用户从只读目录运行也能用。</p>
+      </div>
+      <div class="card note-card">
+        <h4><span class="b"></span>DefaultIcon 指向文件</h4>
+        <p>每个 ProgID 写自己的 <code>.ico</code> 路径，不塞进 exe 的资源 ID 序列——以后加格式不会打乱既有图标。写完 <code>SHChangeNotify</code> 刷一次缓存。</p>
+      </div>
+      <div class="card note-card">
+        <h4><span class="b"></span>纸边按尺寸反算</h4>
+        <p>描边宽度取 <code>0.9 × 128 / 尺寸</code>，屏幕上恒约 0.9px。16–24 的纸面填 <code>#EFF2F7</code>，否则白纸在白底文件列表里彻底消失。</p>
+      </div>
+      <div class="card note-card">
+        <h4><span class="b"></span>不做状态徽标</h4>
+        <p>“只读 / 已加密 / 分卷缺片”是运行时状态，属于列表行的叠加标记。类型图标一旦带状态，它的含义就被锁死了。</p>
+      </div>
+      <div class="card note-card">
+        <h4><span class="b"></span>改一处即可重生成</h4>
+        <p>几何与色板都在 <code>generate.py</code> 顶部。<code>export_ico.py</code> 一次产出 56 枚 ICO；字标由浏览器转成矢量描边，不依赖目标机器的字体。</p>
+      </div>
+    </div>
+    <div class="foot">
+      <span>RarkZip · 文件类型图标系统 v1</span>
+      <span>128 网格 / 92 × 120 纸张（0.77）/ 56 扩展名 / 14 图形 / 5 族</span>
+    </div>
+  </section>
+</div>
+
+<script>
+const ICONS = [
+  {
+    "slug": "zip",
+    "label": "ZIP",
+    "color": "#2F6FED",
+    "family": "主力归档",
+    "name": "ZIP 压缩包",
+    "exts": [
+      ".zip",
+      ".zipx",
+      "SFX"
+    ],
+    "note": "产品原生格式。拉链是“zip”的本义，也是唯一一个用拉链的。",
+    "glyph": "zipper"
+  },
+  {
+    "slug": "7z",
+    "label": "7Z",
+    "color": "#5B3FD4",
+    "family": "主力归档",
+    "name": "7Z 归档",
+    "exts": [
+      ".7z"
+    ],
+    "note": "高压比主力，用相向箭头表示“压”。紫比蓝冷一档，同排不打架。",
+    "glyph": "arrows"
+  },
+  {
+    "slug": "rar",
+    "label": "RAR",
+    "color": "#C63B58",
+    "family": "主力归档",
+    "name": "RAR 归档",
+    "exts": [
+      ".rar",
+      ".r00"
+    ],
+    "note": "只读格式。书的形象接住 WinRAR 的既有认知，玫瑰色同理。",
+    "glyph": "book"
+  },
+  {
+    "slug": "tar",
+    "label": "TAR",
+    "color": "#5A6573",
+    "family": "通用容器",
+    "name": "TAR 归档",
+    "exts": [
+      ".tar"
+    ],
+    "note": "一摞文件捆在一起，就是 TAR。中性石板色，不抢注意力。",
+    "glyph": "stack"
+  },
+  {
+    "slug": "iso",
+    "label": "ISO",
+    "color": "#3E4756",
+    "family": "通用容器",
+    "name": "ISO 光盘映像",
+    "exts": [
+      ".iso"
+    ],
+    "note": "整盘映像用光盘。最深的一档，和大宗归档区分开。",
+    "glyph": "disc"
+  },
+  {
+    "slug": "001",
+    "label": "001",
+    "color": "#2F6FED",
+    "family": "通用容器",
+    "name": "分卷包",
+    "exts": [
+      ".001",
+      ".002",
+      ".part1"
+    ],
+    "note": "三片并列 = 一份文件被切开。共用 ZIP 蓝，靠字标说清是哪一段。",
+    "glyph": "slices"
+  },
+  {
+    "slug": "gz",
+    "label": "GZ",
+    "color": "#0C7C72",
+    "family": "单流压缩",
+    "name": "GZip 压缩流",
+    "exts": [
+      ".gz",
+      ".tgz",
+      ".tar.gz"
+    ],
+    "note": "压入托盘：单流压缩只做“压进去”一件事。",
+    "glyph": "into"
+  },
+  {
+    "slug": "bz2",
+    "label": "BZ2",
+    "color": "#A66A0F",
+    "family": "单流压缩",
+    "name": "BZip2 压缩流",
+    "exts": [
+      ".bz2",
+      ".tbz2",
+      ".tar.bz2"
+    ],
+    "note": "两条被压扁的横带。琥珀色是四档单流里唯一的暖色。",
+    "glyph": "bars"
+  },
+  {
+    "slug": "xz",
+    "label": "XZ",
+    "color": "#2E7D4F",
+    "family": "单流压缩",
+    "name": "XZ 压缩流",
+    "exts": [
+      ".xz",
+      ".txz",
+      ".tar.xz"
+    ],
+    "note": "交叉双杠取 X，和四档单流的其他三枚不重叠。",
+    "glyph": "cross"
+  },
+  {
+    "slug": "zst",
+    "label": "ZST",
+    "color": "#0E6E8E",
+    "family": "单流压缩",
+    "name": "Zstandard 压缩流",
+    "exts": [
+      ".zst",
+      ".tzst",
+      ".tar.zst"
+    ],
+    "note": "闪电取 zstd 的“快”，是这个家族里唯一不对齐的图形。",
+    "glyph": "bolt"
+  },
+  {
+    "slug": "cab",
+    "label": "CAB",
+    "color": "#6B7280",
+    "family": "兼容格式",
+    "name": "CAB 安装包",
+    "exts": [
+      ".cab"
+    ],
+    "note": "归档盒。微软安装包，浏览与解压依赖 7-Zip / NanaZip。",
+    "glyph": "box"
+  },
+  {
+    "slug": "wim",
+    "label": "WIM",
+    "color": "#6B7280",
+    "family": "兼容格式",
+    "name": "WIM 映像",
+    "exts": [
+      ".wim",
+      ".swm"
+    ],
+    "note": "一张盘压着一摞层 = 多卷映像，可按卷提取。",
+    "glyph": "discplate"
+  },
+  {
+    "slug": "lzh",
+    "label": "LZH",
+    "color": "#6B7280",
+    "family": "兼容格式",
+    "name": "LZH 归档",
+    "exts": [
+      ".lzh",
+      ".lha"
+    ],
+    "note": "日系老归档，和 TAR 共用纸堆：都是“一摞文件”。",
+    "glyph": "stack"
+  },
+  {
+    "slug": "zpaq",
+    "label": "ZPAQ",
+    "color": "#6B7280",
+    "family": "兼容格式",
+    "name": "ZPAQ 归档",
+    "exts": [
+      ".zpaq"
+    ],
+    "note": "实验性高压缩比归档，只做读取。",
+    "glyph": "stack"
+  },
+  {
+    "slug": "arj",
+    "label": "ARJ",
+    "color": "#6B7280",
+    "family": "兼容格式",
+    "name": "ARJ 归档",
+    "exts": [
+      ".arj"
+    ],
+    "note": "DOS 时代归档，只做读取。",
+    "glyph": "stack"
+  },
+  {
+    "slug": "asar",
+    "label": "ASAR",
+    "color": "#6B7280",
+    "family": "兼容格式",
+    "name": "ASAR 包",
+    "exts": [
+      ".asar"
+    ],
+    "note": "应用块。Electron 应用包；四个字符，字标自动降一档。",
+    "glyph": "app"
+  },
+  {
+    "slug": "enc",
+    "label": "ENC",
+    "color": "#23262B",
+    "family": "加密容器",
+    "name": "RarkZip 加密容器",
+    "exts": [
+      ".enc"
+    ],
+    "note": "锁。近黑不参与色相环：它属于功能，不属于格式族。",
+    "glyph": "lock"
+  }
+];
+const FAMILIES = ["主力归档", "通用容器", "单流压缩", "兼容格式", "加密容器"];
+const FAM_NOTES = {"主力归档": "RarkZip 原生读写，在文件列表里排第一顺位", "通用容器": "整包归档；分卷碎片共用主格式色", "单流压缩": "只压一个文件；同一族用四种不同图形", "兼容格式": "需系统安装 7-Zip 或 NanaZip；统一降为中性灰", "加密容器": "RarkZip 自有容器 v4，向下兼容 v2 / v3"};
+const GLYPHS = [{"name": "拉链", "slug": "zip", "group": "容器标识", "users": ["ZIP"]}, {"name": "压缩箭头", "slug": "7z", "group": "压缩动作", "users": ["7Z"]}, {"name": "书", "slug": "rar", "group": "容器标识", "users": ["RAR"]}, {"name": "纸堆", "slug": "tar", "group": "容器标识", "users": ["TAR", "LZH", "ZPAQ", "ARJ"]}, {"name": "光盘", "slug": "iso", "group": "容器标识", "users": ["ISO"]}, {"name": "分卷", "slug": "001", "group": "容器标识", "users": ["001"]}, {"name": "压入", "slug": "gz", "group": "压缩动作", "users": ["GZ"]}, {"name": "压条", "slug": "bz2", "group": "压缩动作", "users": ["BZ2"]}, {"name": "交叉", "slug": "xz", "group": "压缩动作", "users": ["XZ"]}, {"name": "闪电", "slug": "zst", "group": "压缩动作", "users": ["ZST"]}, {"name": "归档盒", "slug": "cab", "group": "容器标识", "users": ["CAB"]}, {"name": "盘堆", "slug": "wim", "group": "容器标识", "users": ["WIM"]}, {"name": "应用块", "slug": "asar", "group": "容器标识", "users": ["ASAR"]}, {"name": "锁", "slug": "enc", "group": "功能", "users": ["ENC"]}];
+const FAM_COLOR = {
+  "主力归档":"#2F6FED", "通用容器":"#5A6573", "单流压缩":"#0C7C72",
+  "兼容格式":"#6B7280", "加密容器":"#23262B"
+};
+
+function ico(slug, px, small){
+  const id = "ft-" + slug + ((small === undefined ? px <= 24 : small) ? "-sm" : "");
+  return `<svg width="${px}" height="${px}" viewBox="0 0 128 128" aria-hidden="true"><use href="#${id}"/></svg>`;
+}
+function el(html){ const t=document.createElement("template"); t.innerHTML=html.trim(); return t.content.firstElementChild; }
+
+/* 首屏 */
+document.getElementById("hero").innerHTML = ["zip","7z","gz","enc"]
+  .map(s => `<div class="cell">${ico(s, 84)}</div>`).join("");
+
+/* 轮廓侧栏小图 */
+document.getElementById("mini-plate").innerHTML = ico("gz", 46);
+document.getElementById("mini-sm").innerHTML = ico("zip", 46, true);
+
+/* 主体图形词表 */
+const glyphBox = document.getElementById("glyphs");
+GLYPHS.forEach(g => {
+  glyphBox.appendChild(el(`<div class="gs-cell">
+      <svg width="44" height="44" viewBox="0 0 128 128" aria-hidden="true"><use href="#gl-${g.slug}"/></svg>
+      <div class="gname">${g.name}</div>
+      <div class="guse">${g.users.join(" ")}</div>
+    </div>`));
+});
+
+/* 全套表格 */
+const table = document.getElementById("table");
+FAMILIES.forEach(fam => {
+  const items = ICONS.filter(i => i.family === fam);
+  const wrap = el(`<div class="fam">
+      <div class="fam-h"><span class="dot" style="background:${FAM_COLOR[fam]}"></span>${fam}
+        <span class="count">${items.length}</span><span class="rule"></span>
+        <span class="fn">${FAM_NOTES[fam] || ""}</span><span class="tail"></span></div>
+    </div>`);
+  items.forEach(i => {
+    const tags = i.exts.map((e, k) =>
+      `<span class="tag${k === 0 ? " key" : ""}">${e}</span>`).join("");
+    wrap.appendChild(el(`<div class="row">
+        <div class="ico">${ico(i.slug, 64)}</div>
+        <div>
+          <div class="name">${i.name}</div>
+          <div class="tags">${tags}</div>
+        </div>
+        <div class="note">${i.note === "—" ? "" : i.note}</div>
+        <div class="sizes">
+          <figure>${ico(i.slug, 48)}<figcaption>48</figcaption></figure>
+          <figure>${ico(i.slug, 32)}<figcaption>32</figcaption></figure>
+          <figure>${ico(i.slug, 16)}<figcaption>16</figcaption></figure>
+        </div>
+      </div>`));
+  });
+  table.appendChild(wrap);
+});
+
+/* 尺寸阶梯 */
+const ladder = document.getElementById("ladder");
+[128, 96, 64, 48, 32, 24, 16].forEach(px => {
+  ladder.appendChild(el(`<figure>${ico("zip", px)}<figcaption>${px}${px <= 24 ? " · sm" : ""}</figcaption></figure>`));
+});
+
+/* 白底 / 深底验证 */
+function verifyRow(id, px, capColor, tinyLabColor, tinyBorder){
+  const box = document.getElementById(id);
+  ICONS.forEach(i => box.appendChild(el(`<figure style="margin:0;display:grid;gap:6px;justify-items:center">
+      ${ico(i.slug, px)}<figcaption style="font-family:Cascadia Mono,monospace;font-size:9px;color:${capColor}">${i.label}</figcaption>
+    </figure>`)));
+  const tiny = el(`<div class="tiny"><span class="tiny-lab" style="color:${tinyLabColor}">16 px</span></div>`);
+  if (tinyBorder) tiny.style.borderLeftColor = tinyBorder;
+  ICONS.slice(0, 10).forEach(i => tiny.appendChild(el(ico(i.slug, 16))));
+  box.appendChild(tiny);
+}
+verifyRow("whiterow", 40, "rgba(27,27,27,.40)", "rgba(27,27,27,.34)", "rgba(27,27,27,.10)");
+verifyRow("darkrow", 44, "rgba(205,208,213,.5)", "rgba(205,208,213,.42)", "");
+
+/* 色板 */
+const seen = new Map();
+ICONS.forEach(i => { if (!seen.has(i.color)) seen.set(i.color, []); seen.get(i.color).push(i); });
+const palette = document.getElementById("palette");
+seen.forEach((items, color) => {
+  palette.appendChild(el(`<div class="card sw">
+      <div class="fill" style="background:${color}"></div>
+      <div class="meta"><b>${items.map(i => i.label).join(" · ")}</b>
+        <span>${color}</span><em>${items[0].family}</em></div>
+    </div>`));
+});
+
+/* 主题切换 */
+const html = document.documentElement;
+const bl = document.getElementById("t-light"), bd = document.getElementById("t-dark");
+function setTheme(t){
+  html.dataset.theme = t;
+  bl.setAttribute("aria-pressed", t === "light");
+  bd.setAttribute("aria-pressed", t === "dark");
+}
+bl.onclick = () => setTheme("light");
+bd.onclick = () => setTheme("dark");
+</script>
+</body>
+</html>
