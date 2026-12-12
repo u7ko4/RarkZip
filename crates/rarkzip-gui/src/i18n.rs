@@ -981,7 +981,7 @@ fn en(zh: &'static str) -> &'static str {
         "较好压缩 (7-8)" => "Better (7-8)",
         "极限压缩 (9)" => "Maximum (9)",
         "启动与列表行为，所有更改即时生效" => "Startup and list behavior; changes apply immediately",
-        "选择 RarkZip 作为压缩包的默认打开方式；注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择" => "Choose RarkZip as an option for archives; Windows still decides the default app",
+        "决定双击压缩包时由 RarkZip 处理哪些格式；应用后这些格式的图标也按类型区分" => "Choose which formats RarkZip handles on double-click; applying also gives them type-specific icons",
         "管理 Windows 资源管理器右键菜单中 RarkZip 的入口与双击行为，更改即时生效" => "Manage RarkZip entries and double-click behavior in Explorer; changes apply immediately",
         "管理 Windows 资源管理器中的右键菜单、预览与缩略图集成，更改即时生效" => {
             "Manage the context menu, preview, and thumbnail integration in Windows Explorer; changes apply immediately"
@@ -1060,7 +1060,12 @@ fn en(zh: &'static str) -> &'static str {
         "更新菜单" => "Update menu",
         "未注册" => "Not registered",
         "注册右键菜单" => "Register context menu",
-        "注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择；被接管的格式关联后会自动切换为 RarkZip。" => "Registers an “Open with” candidate without overriding the Windows default; managed associations switch to RarkZip automatically.",
+        "点「立即应用」后，所选格式的默认打开方式与文件图标一并换成 RarkZip；之后仍可在系统「默认应用」里改回去。" => "Applying switches the default handler and the file icon of the selected formats to RarkZip; you can still change it back in Windows Default Apps.",
+        "所有用户…" => "All users…",
+        "已请求管理员权限；确认后 zip / 7z / rar 等系统自带格式也会换成 RarkZip 的图标" => "Requesting administrator rights; once approved, system-owned formats such as zip / 7z / rar will also show RarkZip icons",
+        "无法启动管理员进程" => "Could not start the elevated process",
+        "RarkZip 文件关联" => "RarkZip file associations",
+        "已为所有用户应用 {} 种格式的文件关联" => "Applied file associations for {} formats to all users",
         "浏览…" => "Browse…",
         "点击行内任意位置选中条目" => "Click anywhere in a row to select it",
         "禁用右键菜单" => "Disable context menu",

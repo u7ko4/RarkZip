@@ -10,6 +10,14 @@
 use std::path::PathBuf;
 
 mod common;
+mod icons;
+
+pub use icons::{
+    ensure_installed as install_file_icons,
+    ensure_installed_for_all_users as install_file_icons_for_all_users, has_icon as has_file_icon,
+    icon_path as file_icon_path, icons_dir as file_icons_dir,
+    machine_icons_dir as machine_file_icons_dir, ICON_SET_VERSION,
+};
 
 #[cfg(windows)]
 mod context_menu;
@@ -144,11 +152,27 @@ pub fn install(options: &ShellOptions) -> anyhow::Result<()> {
 
 /// 卸载 RarkZip 创建的右键菜单、ProgID 与 OpenWithProgids 条目。
 ///
-/// 不会删除扩展名本身的注册表项，也不会触碰 Windows 保护的 `UserChoice`。
+/// 会一并清掉指向 RarkZip 的扩展名默认值，不会触碰 Windows 保护的 `UserChoice`。
 pub fn uninstall(scope: ShellScope) -> anyhow::Result<()> {
     #[cfg(windows)]
     {
         windows::uninstall(scope)
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = scope;
+        Err(unsupported())
+    }
+}
+
+/// 只卸载右键菜单，保留文件关联（ProgID、按格式区分的图标）。
+///
+/// 「禁用右键菜单」用的是这个入口：用户只是不想要右键项，不是想断开文件关联。
+pub fn uninstall_context_menu(scope: ShellScope) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        windows::uninstall_context_menu(scope)
     }
 
     #[cfg(not(windows))]
@@ -172,11 +196,13 @@ pub fn is_installed(scope: ShellScope) -> bool {
     }
 }
 
-/// 为一个扩展名注册 RarkZip ProgID，并加入 `OpenWithProgids`。
+/// 为一个扩展名注册 RarkZip ProgID，并把它写成该扩展名的默认打开方式。
 ///
-/// `extension` 可以带或不带前导点（例如 `zip`、`.zip`、`tar.gz`）。该函数
-/// 不会写入 `UserChoice`，因此 Windows 10/11 仍由用户决定默认应用；用户
-/// 可以在“打开方式”中选择 RarkZip。
+/// `extension` 可以带或不带前导点（例如 `zip`、`.zip`、`tar.gz`）。写默认值是
+/// 必须的：资源管理器显示的文件图标来自扩展名解析到的 ProgID 的 `DefaultIcon`，
+/// 只挂进 `OpenWithProgids` 只是多一个「打开方式」候选，图标仍归别的程序。
+/// 同时会删掉会盖住默认值的用户级 `UserChoice`（带哈希签名，只能删不能伪造）；
+/// 用户之后仍可在系统「默认应用」里改回去。
 pub fn register_association(
     scope: ShellScope,
     extension: &str,
@@ -254,6 +280,17 @@ pub fn association_status(scope: ShellScope, extension: &str) -> AssociationStat
     {
         let _ = (scope, extension);
         AssociationStatus::None
+    }
+}
+
+/// 让资源管理器重新读取文件图标。
+///
+/// 注册表里的 `DefaultIcon` 已经换了，但 Explorer 另有图标缓存。整批注册
+/// 完成后调用一次即可；逐条调用会让资源管理器反复重扫所有关联。
+pub fn notify_associations_changed() {
+    #[cfg(windows)]
+    {
+        windows::notify_associations_changed()
     }
 }
 

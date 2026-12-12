@@ -1578,7 +1578,9 @@ impl MainView {
                         cx.listener(|this, _, _, cx| {
                             this.settings.integration.disable_menu = true;
                             this.save_settings();
-                            match rarkzip_shell::uninstall(rarkzip_shell::ShellScope::CurrentUser) {
+                            match rarkzip_shell::uninstall_context_menu(
+                                rarkzip_shell::ShellScope::CurrentUser,
+                            ) {
                                 Ok(()) => this.show_toast(
                                     this.localized("已移除 RarkZip 右键菜单"),
                                     ToastKind::Success,
@@ -1948,7 +1950,9 @@ impl MainView {
                     let next = !this.settings.integration.disable_menu;
                     this.settings.integration.disable_menu = next;
                     let result = if next {
-                        rarkzip_shell::uninstall(rarkzip_shell::ShellScope::CurrentUser)
+                        rarkzip_shell::uninstall_context_menu(
+                            rarkzip_shell::ShellScope::CurrentUser,
+                        )
                     } else {
                         rarkzip_shell::install(&this.shell_options())
                     };
@@ -2370,7 +2374,7 @@ impl MainView {
             .child(card)
             .child(design::card_note(
                 &palette,
-                self.localized("注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择；被接管的格式关联后会自动切换为 RarkZip。"),
+                self.localized("点「立即应用」后，所选格式的默认打开方式与文件图标一并换成 RarkZip；之后仍可在系统「默认应用」里改回去。"),
             ))
             .into_any_element()
     }
@@ -2474,6 +2478,8 @@ impl MainView {
                         }
                     }
                 }
+                // DefaultIcon 换了文件，Explorer 的图标缓存要重新读一次。
+                rarkzip_shell::notify_associations_changed();
                 if errors.is_empty() {
                     this.show_toast(
                         crate::i18n::tr_fmt(
@@ -2543,6 +2549,30 @@ impl MainView {
                         cx.listener(|this, _, _, cx| {
                             this.settings.integration.associations.clear();
                             this.save_settings();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(design::secondary_action(
+                        &palette,
+                        "assoc-all-users",
+                        self.localized("所有用户…"),
+                        cx.listener(|this, _, _, cx| {
+                            let exe = std::env::current_exe().unwrap_or_default();
+                            let spawned = std::process::Command::new(exe)
+                                .args(["--elevated", "--apply-associations-all-users"])
+                                .spawn()
+                                .is_ok();
+                            let (message, kind) = if spawned {
+                                (
+                                    this.localized(
+                                        "已请求管理员权限；确认后 zip / 7z / rar 等系统自带格式也会换成 RarkZip 的图标",
+                                    ),
+                                    ToastKind::Success,
+                                )
+                            } else {
+                                (this.localized("无法启动管理员进程"), ToastKind::Error)
+                            };
+                            this.show_toast(message, kind, cx);
                             cx.notify();
                         }),
                     ))
@@ -3046,7 +3076,7 @@ fn settings_page_subtitle(page: SettingsPage, language: Language) -> &'static st
         match page {
             SettingsPage::General => "启动与列表行为，所有更改即时生效",
             SettingsPage::Associations => {
-                "选择 RarkZip 作为压缩包的默认打开方式；注册的是「打开方式」候选，不强制覆盖 Windows 用户默认选择"
+                "决定双击压缩包时由 RarkZip 处理哪些格式；应用后这些格式的图标也按类型区分"
             }
             SettingsPage::ContextMenu => {
                 "管理 Windows 资源管理器中的右键菜单、预览与缩略图集成，更改即时生效"

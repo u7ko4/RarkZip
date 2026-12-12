@@ -17,7 +17,19 @@ use crate::common::{
     DIRECTORY_BACKGROUND_SHELL_PATH, DIRECTORY_SHELL_PATH, FILE_SHELL_PATH, RARKZIP_PREFIX,
     VERB_HASH, VERB_HASH_ARCHIVE,
 };
-use crate::{AssociationStatus, ShellOptions, ShellScope};
+use crate::{icons, AssociationStatus, ShellOptions, ShellScope};
+
+/// 关联图标换新后让资源管理器重读 `DefaultIcon`。
+///
+/// 不做这一步，已缓存的文件图标会一直是旧的，用户会以为「没生效」。
+/// 一次广播要重扫所有关联，所以调用方应在整批注册完成后只调一次。
+pub(crate) fn notify_associations_changed() {
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+    }
+}
 
 pub(crate) fn install(options: &ShellOptions) -> Result<()> {
     validate_exe(&options.exe)?;
@@ -238,6 +250,19 @@ fn create_verb(
 }
 
 pub(crate) fn uninstall(scope: ShellScope) -> Result<()> {
+    uninstall_in(scope, false)
+}
+
+/// 只摘掉右键菜单动词，保留文件关联（ProgID、`DefaultIcon`、扩展名默认值）。
+///
+/// 「禁用右键菜单」在界面上的承诺就是「文件关联仍然保留」；早期实现直接调用
+/// 完整卸载，把 `RarkZip.<ext>` 与 `OpenWithProgids` 一起删了，关联连同按格式
+/// 区分的图标一起消失。
+pub(crate) fn uninstall_context_menu(scope: ShellScope) -> Result<()> {
+    uninstall_in(scope, true)
+}
+
+fn uninstall_in(scope: ShellScope, keep_associations: bool) -> Result<()> {
     let root = classes_root(scope);
     let hive = hive_name(scope);
     let classes = match root.open_subkey_with_flags(CLASSES_PATH, KEY_ALL_ACCESS) {
@@ -249,10 +274,10 @@ pub(crate) fn uninstall(scope: ShellScope) -> Result<()> {
             });
         }
     };
-    uninstall_in(&classes)
+    uninstall_in_key(&classes, keep_associations)
 }
 
-fn uninstall_in(classes: &RegKey) -> Result<()> {
+fn uninstall_in_key(classes: &RegKey, keep_associations: bool) -> Result<()> {
     let _ = crate::context_menu::unregister_context_menu();
     for path in [
         FILE_SHELL_PATH,
@@ -267,7 +292,12 @@ fn uninstall_in(classes: &RegKey) -> Result<()> {
     // 各压缩包扩展名下的专门菜单。
     clean_extension_shells(classes)?;
 
+    if keep_associations {
+        return Ok(());
+    }
+
     // ProgID：Software\Classes\RarkZip.<ext>
+    clean_extension_defaults(classes)?;
     delete_prefixed_subkeys(classes, RARKZIP_PREFIX)?;
     // OpenWithProgids 中的 RarkZip.<ext> 值。
     clean_open_with_progids(classes)
@@ -290,6 +320,48 @@ fn clean_extension_shells(classes: &RegKey) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 把所有指向 `RarkZip.<ext>` 的扩展名默认值清掉。
+///
+/// 漏掉这一步，卸载后会留下 `.<ext>` → 已被删除的 ProgID 的悬空指向，
+/// 资源管理器显示空白图标。
+fn clean_extension_defaults(classes: &RegKey) -> Result<()> {
+    let mut extensions = Vec::new();
+    for item in classes.enum_keys() {
+        let name = item.context("枚举文件扩展名注册表项失败")?;
+        if name.starts_with('.') {
+            extensions.push(name);
+        }
+    }
+
+    for extension in extensions {
+        clear_default_prog_id(classes, extension.trim_start_matches('.'))?;
+    }
+    Ok(())
+}
+
+fn clear_default_prog_id(classes: &RegKey, extension: &str) -> Result<()> {
+    let path = extension_key(extension);
+    let Some(key) = open_optional(classes, &path)? else {
+        return Ok(());
+    };
+    let current: Option<String> = key.get_value("").ok();
+    if !current
+        .as_deref()
+        .is_some_and(|value| value.starts_with(RARKZIP_PREFIX))
+    {
+        return Ok(());
+    }
+    match key.delete_value("") {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(err).with_context(|| format!("无法清除扩展名默认 ProgID：{path}"));
+        }
+    }
+    drop(key);
+    delete_key_if_empty(classes, &path)
 }
 
 fn open_optional(parent: &RegKey, path: &str) -> Result<Option<RegKey>> {
@@ -455,9 +527,19 @@ pub(crate) fn register_association_with_action(
     prog_key
         .set_value("", &association_label(&extension))
         .with_context(|| format!("无法写入 ProgID 描述：{our_prog_id}"))?;
-    prog_key
-        .set_value("DefaultIcon", &icon_value(exe))
+    // 每格式一枚 .ico，资源管理器按扩展名显示各自的图标；取不到时退回 exe 图标。
+    // 必须是子键 `DefaultIcon` 的默认值：写成同名“值”Windows 完全不看，找不到
+    // DefaultIcon 时 Explorer 会拿 `shell\open\command` 里的 exe 图标顶替，
+    // 于是所有文件都显示成应用的图标。
+    let _ = prog_key.delete_value("DefaultIcon");
+    let (icon_key, _) = prog_key
+        .create_subkey("DefaultIcon")
+        .with_context(|| format!("无法创建 DefaultIcon：{our_prog_id}"))?;
+    let all_users = matches!(scope, ShellScope::LocalMachine);
+    icon_key
+        .set_value("", &icons::default_icon_value(&extension, exe, all_users))
         .with_context(|| format!("无法写入 DefaultIcon：{our_prog_id}"))?;
+    drop(icon_key);
 
     let (open_key, _) = prog_key
         .create_subkey(r"shell\open")
@@ -473,13 +555,88 @@ pub(crate) fn register_association_with_action(
     let (extension_reg_key, _) = classes
         .create_subkey(&extension_key_name)
         .with_context(|| format!("无法创建扩展名项：{extension_key_name}"))?;
+    // 资源管理器显示的文件图标取自「这个扩展名解析到的 ProgID」的 DefaultIcon。
+    // 只把自己挂进 OpenWithProgids 只是多一个候选，图标仍然是别的程序的；必须同时
+    // 把扩展名自己的默认 ProgID 指过来，图标与双击动作才会一起落到 RarkZip 上。
+    extension_reg_key
+        .set_value("", &our_prog_id)
+        .with_context(|| format!("无法写入扩展名默认 ProgID：{extension_key_name}"))?;
+
     let (open_with, _) = extension_reg_key
         .create_subkey("OpenWithProgids")
         .with_context(|| format!("无法创建 OpenWithProgids：{extension_key_name}"))?;
     open_with
         .set_value(&our_prog_id, &String::new())
         .with_context(|| format!("无法写入 OpenWithProgids：{our_prog_id}"))?;
+    prune_dangling_appx(&open_with)?;
+    drop(open_with);
+    drop(extension_reg_key);
 
+    // 用户在「默认应用」里点过的结果记在 UserChoice 里，优先级高于扩展名默认值，
+    // 且带哈希签名、程序无法伪造。整项删掉后资源管理器回落到刚写好的默认 ProgID。
+    clear_user_choice(&extension, &our_prog_id);
+
+    Ok(())
+}
+
+/// 清掉把本扩展名指向别处的 `UserChoice`。
+///
+/// `UserChoice\ProgId` 由 Windows 加签名保护，写入会直接被判定为篡改；删除整项
+/// 是允许的，删除后系统回落到 `Software\Classes\.<ext>` 的默认值。已经指向我们
+/// 自己时不动，免得平白让 Explorer 重扫。
+fn clear_user_choice(extension: &str, our_prog_id: &str) {
+    let path = format!(
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{}",
+        extension_key(extension)
+    );
+    let Ok(file_ext) = HKCU.open_subkey_with_flags(&path, KEY_ALL_ACCESS) else {
+        return;
+    };
+    let Ok(user_choice) = file_ext.open_subkey("UserChoice") else {
+        return;
+    };
+    let current: Option<String> = user_choice.get_value("ProgId").ok();
+    drop(user_choice);
+    if current
+        .as_deref()
+        .is_some_and(|value| value.eq_ignore_ascii_case(our_prog_id))
+    {
+        return;
+    }
+    // 删不掉（被 Explorer 占用）不算失败：扩展名默认值已经写好，只是暂时被盖住。
+    let _ = file_ext.delete_subkey("UserChoice");
+}
+
+/// 清掉 `OpenWithProgids` 里指向已卸载应用的 `AppX…` 残值。
+///
+/// 打包应用（MSIX）卸载后，Explorer 不一定会把它写进扩展名的 ProgID 值删掉。
+/// 系统看到这种没有主键的 `AppX…` 条目后，会把整个扩展名的处理程序判定为
+/// 「由打包应用接管」，于是类型名退化成 ProgID 字符串、图标退化成通用白纸——
+/// 我们在 `Software\Classes` 里写得再对也没人看。只删 ProgramId 键已不存在、
+/// 且以 `AppX` 开头的条目，不碰其他应用的候选。
+fn prune_dangling_appx(open_with: &RegKey) -> Result<()> {
+    let mut dangling = Vec::new();
+    for item in open_with.enum_values() {
+        let (name, _) = item.context("枚举 OpenWithProgids 值失败")?;
+        if !name.to_ascii_lowercase().starts_with("appx") {
+            continue;
+        }
+        let path = format!("{CLASSES_PATH}\\{name}");
+        if HKCU.open_subkey(&path).is_err() && HKLM.open_subkey(&path).is_err() {
+            dangling.push(name);
+        }
+    }
+
+    for name in dangling {
+        match open_with.delete_value(&name) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("无法删除悬空的 OpenWithProgids 值：{name}"));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -510,6 +667,8 @@ pub(crate) fn unregister_association(scope: ShellScope, extension: &str) -> Resu
     };
 
     let our_prog_id = prog_id(&extension);
+    // 先松开扩展名的默认指向，再删 ProgID，否则会留下悬空的 `.<ext>` 默认值。
+    clear_default_prog_id(&classes, &extension)?;
     match classes.delete_subkey_all(&our_prog_id) {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}

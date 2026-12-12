@@ -77,7 +77,7 @@ bx.exe repair archive.zip
 bx.exe recover archive.zip --mask ?l?l?d?d
 ```
 
-可在 **设置 → 文件关联 / 系统集成** 中启用或更新资源管理器集成（右键菜单、预览处理器与压缩包缩略图），也可以运行：
+可在 **设置 → 文件关联 / 系统集成** 中启用或更新资源管理器集成（右键菜单、预览处理器、压缩包缩略图与按格式区分的文件图标），也可以运行：
 
 ```powershell
 rarkzip.exe --cli shell install
@@ -90,7 +90,7 @@ crates/
   rarkzip-engine/   归档引擎、解压、加密、哈希与密码恢复
   rarkzip-gui/      GPUI 桌面界面
   rarkzip-cli/      bx 命令行工具
-  rarkzip-shell/    Windows 资源管理器右键菜单、预览与缩略图处理器
+  rarkzip-shell/    Windows 资源管理器右键菜单、预览、缩略图处理器与文件类型图标
 ```
 
 ## 测试

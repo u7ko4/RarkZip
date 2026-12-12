@@ -79,6 +79,15 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
 
+    // 文件关联写入 HKLM 需要管理员权限。用户级注册改不动被系统自带解压器
+    // 认领的格式（zip / 7z / rar / tar …），只能写机器级。
+    if args
+        .iter()
+        .any(|arg| arg == "--apply-associations-all-users")
+    {
+        return apply_associations_all_users();
+    }
+
     // 资源管理器右键菜单入口：--new <文件/文件夹> 打开新建压缩包页；
     // --new-here <目录> 以该目录作为输出位置打开新建压缩包页。
     let new_sources = take_flag_values(&mut args, "--new");
@@ -378,6 +387,67 @@ fn relaunch_elevated(args: &[String]) -> bool {
 #[cfg(not(windows))]
 fn relaunch_elevated(_args: &[String]) -> bool {
     false
+}
+
+/// 以管理员身份把勾选的格式写进 `HKLM\Software\Classes`。
+///
+/// Windows 11 自带的解压器把 zip / 7z / rar / tar 等格式注册在机器级，用户级
+/// 的 ProgID 抢不到图标与双击；只有写机器级才会真正生效。图标同时解包到
+/// `%ProgramData%\RarkZip\icons`，否则其他账户取不到当前用户的路径。
+fn apply_associations_all_users() -> std::process::ExitCode {
+    let settings = Settings::load();
+    let integration = &settings.integration;
+    let Ok(exe) = std::env::current_exe() else {
+        return std::process::ExitCode::from(2);
+    };
+
+    let mut applied = 0usize;
+    let mut failed = Vec::new();
+    for extension in &integration.associations {
+        match rarkzip_shell::register_association_with_action(
+            rarkzip_shell::ShellScope::LocalMachine,
+            extension,
+            &exe,
+            &integration.double_click,
+            &integration.double_click_folder,
+        ) {
+            Ok(()) => applied += 1,
+            Err(error) => failed.push(format!("{extension}: {error}")),
+        }
+    }
+    rarkzip_shell::notify_associations_changed();
+
+    let language = ui_language();
+    let (title, body) = if failed.is_empty() {
+        (
+            crate::i18n::tr(language, "RarkZip 文件关联"),
+            crate::i18n::tr_fmt(
+                language,
+                "已为所有用户应用 {} 种格式的文件关联",
+                &[&applied],
+            ),
+        )
+    } else {
+        (
+            crate::i18n::tr(language, "RarkZip 文件关联"),
+            crate::i18n::tr_fmt(
+                language,
+                "部分格式未能应用（{} 项）：{}",
+                &[&failed.len(), &failed.first().cloned().unwrap_or_default()],
+            ),
+        )
+    };
+    let _ = rfd::MessageDialog::new()
+        .set_title(title)
+        .set_description(body)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+
+    if failed.is_empty() {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::from(1)
+    }
 }
 
 /// FNV-1a：跨进程稳定，保证同一批 Explorer 启动的进程落到同一目录。

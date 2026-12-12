@@ -77,7 +77,7 @@ bx.exe repair archive.zip
 bx.exe recover archive.zip --mask ?l?l?d?d
 ```
 
-Enable or update Explorer integration (context menu, preview handler, and archive thumbnails) from **Settings → File Associations / System Integration**, or run:
+Enable or update Explorer integration (context menu, preview handler, archive thumbnails, and per-format file icons) from **Settings → File Associations / System Integration**, or run:
 
 ```powershell
 rarkzip.exe --cli shell install
@@ -90,7 +90,7 @@ crates/
   rarkzip-engine/   Archive engine, extraction, encryption, hashing, recovery
   rarkzip-gui/      GPUI desktop application
   rarkzip-cli/      bx command-line interface
-  rarkzip-shell/    Windows Explorer context menu, preview and thumbnail handlers
+  rarkzip-shell/    Windows Explorer context menu, preview, thumbnail handlers and file-type icons
 ```
 
 ## Testing
