@@ -13,3 +13,6 @@
 # Local regression/build helper scripts
 /scripts
 /local
+
+# Agent workspace data (design notes, session memory)
+/.workbuddy
