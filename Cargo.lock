@@ -6555,7 +6555,7 @@ checksum = "a611d15b50743feb4c76b7d03edcb0e64f399c26961e4efe6975bc398be6aa3d"
 
 [[package]]
 name = "rarkzip-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "ctrlc",
@@ -6570,7 +6570,7 @@ dependencies = [
 
 [[package]]
 name = "rarkzip-crypt"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aes",
  "argon2",
@@ -6608,7 +6608,7 @@ dependencies = [
 
 [[package]]
 name = "rarkzip-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -6648,7 +6648,7 @@ dependencies = [
 
 [[package]]
 name = "rarkzip-gui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -6673,7 +6673,7 @@ dependencies = [
 
 [[package]]
 name = "rarkzip-shell"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "image",
