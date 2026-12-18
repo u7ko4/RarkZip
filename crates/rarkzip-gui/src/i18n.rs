@@ -1191,6 +1191,67 @@ fn en(zh: &'static str) -> &'static str {
         "预览处理器与缩略图处理器需要 rarkzip_shell.dll 与 rarkzip.exe 放在同一目录。" => {
             "The preview and thumbnail handlers require rarkzip_shell.dll to be placed next to rarkzip.exe."
         }
+        "部分格式未能应用（{} 项）：{}" => {
+            "Some formats could not be applied ({} items): {}"
+        }
+        "已选 {} · {} → {}" => "Selected {} · {} → {}",
+        "加密设置" => "Encryption settings",
+        "密码与算法只用于本次任务，数据不会离开本机" => {
+            "Password and algorithm apply to this task only; data never leaves this device"
+        }
+        "普通文件加密为 .enc，兼容的 .enc 文件解密" => {
+            "Regular files are encrypted to .enc; compatible .enc files are decrypted"
+        }
+        "也可以使用下方按钮选择" => "Or choose using the buttons below",
+        "输出设置" => "Output settings",
+        "加密文件的压缩方式与保存位置" => "Compression and destination for encrypted files",
+        "自动按文件类型决定；始终压缩会明显变慢" => {
+            "Auto picks by file type; Always compression is noticeably slower"
+        }
+        "编码与压缩" => "Encoding & compression",
+        "左侧编辑明文，右侧查看密文或粘贴密文解密" => {
+            "Edit plaintext on the left; view ciphertext or paste ciphertext to decrypt on the right"
+        }
+        "还没有选择载体图片" => "No carrier image selected yet",
+        "选择 JPG / PNG / BMP 图片，文本会写进像素里" => {
+            "Choose a JPG / PNG / BMP image; text is written into its pixels"
+        }
+        "隐写会改变像素；输出为 JPEG" => "Steganography alters pixels; output is JPEG",
+        "质量越高越清晰，可隐藏的数据越少" => {
+            "Higher quality looks sharper but hides less data"
+        }
+        "0 表示保留原图尺寸" => "0 keeps the original image size",
+        "与文本页共享同一份明文" => "Shares the same plaintext as the Text tab",
+        "仅支持带口令的 OpenPGP 私钥" => {
+            "Only passphrase-protected OpenPGP private keys are supported"
+        }
+        "公钥可自由分发；校验只在本机完成" => {
+            "Public keys can be shared freely; verification runs locally"
+        }
+        "分离签名需要；明文签名会忽略此项" => {
+            "Required for detached signatures; ignored for clearsigned messages"
+        }
+        "分离签名（.sig）或明文签名（.asc）" => {
+            "Detached signature (.sig) or clearsigned message (.asc)"
+        }
+        "原文件不会被修改，签名写入单独的 .sig / .asc 文件" => {
+            "The original file is not modified; the signature is written to a separate .sig / .asc file"
+        }
+        "导入签名者的公钥（.asc / .gpg）后即可离线校验" => {
+            "Import the signer's public key (.asc / .gpg) to verify offline"
+        }
+        "私钥与口令只用于本次签名" => {
+            "Private key and passphrase are used for this signing task only"
+        }
+        "私钥只在本机读取，不会上传" => {
+            "The private key is read locally and never uploaded"
+        }
+        "签名状态、签名者与指纹" => "Signature status, signer, and fingerprint",
+        "签名者、指纹与输出位置" => "Signer, fingerprint, and output location",
+        "基本" => "Basics",
+        "压缩与解压" => "Compression & extraction",
+        "外观与安全" => "Appearance & security",
+        "其他" => "Other",
         _ => zh,
     }
 }
