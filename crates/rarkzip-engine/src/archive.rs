@@ -386,11 +386,20 @@ pub fn verify_archive(
 /// ZIP 可快速校验条目密码；7z 仅在头加密时可快速校验（打开头部即可确认）；
 /// 7z 条目加密、RAR 等需要解压条目，不在首层自动试密。
 pub fn supports_quick_password_test(path: &Path) -> bool {
-    let Some(format) = probe_archive(path)
+    let format = probe_archive(path)
         .ok()
         .flatten()
-        .or_else(|| ArchiveFormat::from_extension(path))
-    else {
+        .or_else(|| {
+            // 嵌套扫描用的 64 KiB 探测看不到 PE/大 SFX 前缀之后的 7z；
+            // 首层是否可快速试密必须按完整头部窗口再确认一次，否则
+            // `QINGYI1.ppt` 这类伪装成 PE 的头加密 7z 会跳过密码本。
+            sniff::sniff(path)
+                .ok()
+                .flatten()
+                .map(|sniffed| sniffed.format)
+        })
+        .or_else(|| ArchiveFormat::from_extension(path));
+    let Some(format) = format else {
         return false;
     };
     match format {

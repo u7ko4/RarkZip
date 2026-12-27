@@ -227,6 +227,10 @@ impl MainView {
             push_crypt_file(&mut state, path);
         }
         self.crypt_state = Some(state);
+        if let Some(state) = &self.crypt_state {
+            crate::components::observe_input_focus(cx, &state.password);
+            crate::components::observe_input_focus(cx, &state.confirm);
+        }
         cx.notify();
     }
 
@@ -809,7 +813,7 @@ impl MainView {
             return div().into_any_element();
         };
         let tab = state.tab;
-        let credentials = self.render_crypt_credentials(&palette, language, cx);
+        let credentials = self.render_crypt_credentials(&palette, language, window, cx);
         let (body, footer) = match tab {
             CryptTab::Files => self.render_crypt_files(&palette, language, cx),
             CryptTab::Text => self.render_crypt_text(&palette, language, cx),
@@ -912,6 +916,7 @@ impl MainView {
         &self,
         palette: &Palette,
         language: Language,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(state) = self.crypt_state.as_ref() else {
@@ -971,18 +976,27 @@ impl MainView {
             .gap(px(16.0))
             .child(field(
                 "密码",
-                components::control_height(Input::new(&state.password))
-                    .text_size(theme::body())
-                    .w_full()
-                    .into_any_element(),
+                components::input_box(
+                    palette,
+                    &state.password,
+                    window,
+                    cx,
+                    Input::new(&state.password).text_size(theme::body()),
+                )
+                .into_any_element(),
             ))
             .child(field(
                 "确认密码",
-                components::control_height(Input::new(&state.confirm))
-                    .text_size(theme::body())
-                    .w_full()
-                    .suffix(eye)
-                    .into_any_element(),
+                components::input_box(
+                    palette,
+                    &state.confirm,
+                    window,
+                    cx,
+                    Input::new(&state.confirm)
+                        .text_size(theme::body())
+                        .suffix(eye),
+                )
+                .into_any_element(),
             ))
             .child(field(
                 "算法",

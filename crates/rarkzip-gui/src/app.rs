@@ -796,6 +796,7 @@ impl MainView {
         theme::apply(cx, dark, skin, accent);
         let palette = Palette::for_skin(dark, skin).with_accent(accent);
         let language = Language::from_setting(&settings.general.language);
+        gpui_kit::component::set_locale(language.component_locale());
 
         let search = cx.new(|cx| {
             InputState::new(window, cx).placeholder(if language == Language::En {
@@ -996,6 +997,26 @@ impl MainView {
             feature_result: None,
             window_handle: window.window_handle(),
         };
+
+        for input in [
+            &view.search,
+            &view.new_password,
+            &view.new_name,
+            &view.new_comment,
+            &view.password_input,
+            &view.exclude_input,
+            &view.settings_exclude_input,
+            &view.accent_input,
+            &view.password_new,
+            &view.password_note,
+            &view.recovery_mask,
+            &view.recovery_charset,
+            &view.rename_input,
+            &view.comment_input,
+            &view.hash_verify_input,
+        ] {
+            crate::components::observe_input_focus(cx, input);
+        }
 
         cx.subscribe(&view.search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -2302,6 +2323,7 @@ impl MainView {
     fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
         self.language = language;
         self.settings.general.language = language.as_setting().to_string();
+        gpui_kit::component::set_locale(language.component_locale());
         let placeholder = if language == Language::Zh {
             self.localized("在压缩包内查找…  Ctrl+F")
         } else {
@@ -2944,7 +2966,7 @@ impl Render for MainView {
             Page::Settings => self.render_settings(window, cx),
             Page::NewArchive => self.render_new_archive_page(window, cx),
             Page::PasswordManager => self.render_password_manager_page(window, cx),
-            Page::PasswordRecovery => self.render_password_recovery_page(cx),
+            Page::PasswordRecovery => self.render_password_recovery_page(window, cx),
             Page::Hash => self.render_hash_page(window, cx),
             Page::Crypt => self.render_crypt_page(window, cx),
             Page::Signature => self.render_signature_page(window, cx),
@@ -3161,7 +3183,7 @@ impl MainView {
                     self.render_new_archive_progress(window, cx)
                 }
             }
-            FeatureWindow::PasswordRecovery => self.render_password_recovery_page(cx),
+            FeatureWindow::PasswordRecovery => self.render_password_recovery_page(window, cx),
             FeatureWindow::Hash => self.render_hash_page(window, cx),
             FeatureWindow::Crypt => self.render_crypt_page(window, cx),
             FeatureWindow::Signature => self.render_signature_page(window, cx),

@@ -10,6 +10,7 @@
 //! apate 伪装的每一卷也会保留分卷编号，还原后再按同一套规则合并。
 
 use std::collections::hash_map::DefaultHasher;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io::Write;
@@ -18,6 +19,12 @@ use std::path::{Path, PathBuf};
 use crate::error::Result;
 use crate::format::ArchiveFormat;
 use crate::paths::to_extended;
+
+/// 文件名里可识别的归档扩展名标记；长的排在前面，避免 `.tar.gz` 被先匹配成 `.gz`。
+const ARCHIVE_TOKENS: &[&str] = &[
+    ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".zipx", ".zip", ".7z", ".rar", ".tar", ".tgz",
+    ".tbz", ".txz", ".tzst", ".gz", ".bz2", ".xz", ".zst", ".cab", ".iso", ".lzh", ".lha", ".zpaq",
+];
 
 /// 分卷的命名方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +79,10 @@ pub fn detect(path: &Path) -> Result<Option<VolumeSet>> {
     if let Some(set) = detect_rar_classic(parent, name)? {
         return Ok(Some(set));
     }
-    detect_numbered(parent, name)
+    if let Some(set) = detect_numbered(parent, name)? {
+        return Ok(Some(set));
+    }
+    detect_numbered_relaxed(parent, name)
 }
 
 fn detect_rar_parts(parent: &Path, name: &str) -> Result<Option<VolumeSet>> {
@@ -277,6 +287,157 @@ fn detect_numbered(parent: &Path, name: &str) -> Result<Option<VolumeSet>> {
     }))
 }
 
+/// 宽松的分卷识别：归档标记之后允许各卷插入/追加不同的伪装文字。
+///
+/// 例如 `QINGYI.7z.删除汉字部分001` 与 `QINGYI.7z.002保留非汉字部分`
+/// 共享 `.7z` 之前的基础名，但卷号前后的文字不同，严格前缀/后缀匹配
+/// 认不出它们。这里按“归档标记前的共同基础名 + 连续卷号”归组。
+fn detect_numbered_relaxed(parent: &Path, name: &str) -> Result<Option<VolumeSet>> {
+    let lower = name.to_ascii_lowercase();
+    // 取最靠前的归档标记；同一位置出现多个标记时取最长的那个。
+    let Some((token_start, token_len)) = ARCHIVE_TOKENS
+        .iter()
+        .filter_map(|token| lower.find(token).map(|position| (position, token.len())))
+        .min_by_key(|(position, len)| (*position, std::cmp::Reverse(*len)))
+    else {
+        return Ok(None);
+    };
+    let base_end = token_start + token_len;
+    let base = &name[..base_end];
+    let base_lower = base.to_ascii_lowercase();
+    let target_path = parent.join(name);
+
+    // 只读取同目录下共享基础名的文件。
+    let mut siblings: Vec<(String, PathBuf)> = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        if !entry.path().is_file() {
+            continue;
+        }
+        let Some(sibling_name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let sibling_lower = sibling_name.to_ascii_lowercase();
+        if sibling_lower.len() > base_end && sibling_lower.starts_with(&base_lower) {
+            siblings.push((sibling_name, entry.path()));
+        }
+    }
+    siblings.sort_by(|left, right| left.0.cmp(&right.0));
+
+    // 目标文件名里每一个 2–4 位数字都可能是卷号；逐个候选尝试归组。
+    let mut best: Option<(usize, VolumeSet)> = None;
+    let remainder = &name[base_end..];
+    for (start, end) in digit_runs(remainder) {
+        let width = end - start;
+        if !(2..=4).contains(&width) {
+            continue;
+        }
+        let Ok(target_number) = remainder[start..end].parse::<u32>() else {
+            continue;
+        };
+        if target_number > 999 {
+            continue;
+        }
+
+        // 收集共享基础名的文件按卷号分组；同一文件里同宽度的数字都作为候选，
+        // 后续按连续编号筛选时再排除重复成员。
+        let mut buckets: BTreeMap<u32, Vec<PathBuf>> = BTreeMap::new();
+        for (sibling_name, sibling_path) in &siblings {
+            let sibling_remainder = &sibling_name[base_end..];
+            for (run_start, run_end) in digit_runs(sibling_remainder) {
+                if run_end - run_start != width {
+                    continue;
+                }
+                let Ok(number) = sibling_remainder[run_start..run_end].parse::<u32>() else {
+                    continue;
+                };
+                if number <= 999 {
+                    buckets
+                        .entry(number)
+                        .or_default()
+                        .push(sibling_path.clone());
+                }
+            }
+        }
+
+        let start_number = if buckets.get(&0).is_some_and(|paths| !paths.is_empty())
+            && buckets.get(&1).is_some_and(|paths| !paths.is_empty())
+        {
+            0
+        } else {
+            1
+        };
+        let mut members = Vec::new();
+        let mut number = start_number;
+        while number <= 999 {
+            let Some(paths) = buckets.get(&number) else {
+                break;
+            };
+            let chosen = if number == target_number && paths.iter().any(|path| path == &target_path)
+            {
+                Some(target_path.clone())
+            } else {
+                paths
+                    .iter()
+                    .find(|path| !members.contains(*path))
+                    .or_else(|| paths.first())
+                    .cloned()
+            };
+            let Some(chosen) = chosen else {
+                break;
+            };
+            if members.contains(&chosen) {
+                break;
+            }
+            members.push(chosen);
+            number += 1;
+        }
+
+        if members.len() < 2 {
+            continue;
+        }
+        let Some(index) = members.iter().position(|path| path == &target_path) else {
+            continue;
+        };
+        let score = members.len();
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
+            best = Some((
+                score,
+                VolumeSet {
+                    members,
+                    index,
+                    kind: VolumeKind::Numbered,
+                    prefix: base.to_string(),
+                    suffix: String::new(),
+                },
+            ));
+        }
+    }
+    Ok(best.map(|(_, set)| set))
+}
+
+/// 找出一段字符串里所有连续 ASCII 数字的字节区间。
+fn digit_runs(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut runs = Vec::new();
+    let mut position = 0usize;
+    while position < bytes.len() {
+        if !bytes[position].is_ascii_digit() {
+            position += 1;
+            continue;
+        }
+        let start = position;
+        while position < bytes.len() && bytes[position].is_ascii_digit() {
+            position += 1;
+        }
+        runs.push((start, position));
+    }
+    runs
+}
+
 /// 枚举连续存在的卷。`infix` 用于 `partN` 命名，`start` 允许编号从 0 开始。
 fn consecutive_members(
     parent: &Path,
@@ -409,12 +570,7 @@ pub fn name_format(path: &Path) -> Option<ArchiveFormat> {
 }
 
 fn contains_archive_token(lower: &str) -> bool {
-    [
-        ".zip", ".zipx", ".7z", ".rar", ".tar", ".tgz", ".tbz", ".txz", ".tzst", ".gz", ".bz2",
-        ".xz", ".zst", ".cab", ".iso", ".lzh", ".lha", ".zpaq",
-    ]
-    .iter()
-    .any(|token| lower.contains(token))
+    ARCHIVE_TOKENS.iter().any(|token| lower.contains(token))
 }
 
 fn is_number_delimiter(ch: char) -> bool {
@@ -538,6 +694,26 @@ mod tests {
         assert!(!looks_like_archive_volume_name(
             &temp.path().join("IMG_001.jpg")
         ));
+    }
+
+    #[test]
+    fn detects_numbered_volumes_with_different_masks_around_the_number() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = temp.path().join("QINGYI.7z.删除汉字部分001");
+        let second = temp.path().join("QINGYI.7z.002保留非汉字部分");
+        touch(temp.path(), "QINGYI.7z.删除汉字部分001");
+        touch(temp.path(), "QINGYI.7z.002保留非汉字部分");
+
+        let set = detect(&first).unwrap().unwrap();
+        assert_eq!(set.kind, VolumeKind::Numbered);
+        assert_eq!(set.index, 0);
+        assert_eq!(set.members, vec![first.clone(), second.clone()]);
+
+        let set = detect(&second).unwrap().unwrap();
+        assert_eq!(set.index, 1);
+        assert_eq!(set.members, vec![first.clone(), second.clone()]);
+        assert!(!is_continuation(&first).unwrap());
+        assert!(is_continuation(&second).unwrap());
     }
 }
 

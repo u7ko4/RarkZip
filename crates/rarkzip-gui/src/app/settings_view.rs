@@ -14,7 +14,7 @@ impl MainView {
 
     pub(crate) fn render_settings(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -107,8 +107,8 @@ impl MainView {
             }
             SettingsPage::ContextMenu => self.settings_context_menu(cx),
             SettingsPage::Extraction => self.settings_extraction(cx),
-            SettingsPage::Compression => self.settings_compression(cx),
-            SettingsPage::View => self.settings_view(cx),
+            SettingsPage::Compression => self.settings_compression(window, cx),
+            SettingsPage::View => self.settings_view(window, cx),
             SettingsPage::Security => self.settings_security(cx),
             SettingsPage::Advanced => self.settings_advanced(cx),
             SettingsPage::Language => self.settings_language(cx),
@@ -428,7 +428,7 @@ impl MainView {
             .into_any_element()
     }
 
-    fn settings_compression(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn settings_compression(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.palette;
         let include_root = self.settings.compression.include_root;
         let test_after = self.settings.compression.test_after;
@@ -530,11 +530,13 @@ impl MainView {
                                 }),
                             )),
                     )
-                    .child(
-                        crate::components::control_height(Input::new(&self.settings_exclude_input))
-                            .text_size(crate::theme::body())
-                            .w_full(),
-                    )
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.settings_exclude_input,
+                        window,
+                        cx,
+                        Input::new(&self.settings_exclude_input).text_size(crate::theme::body()),
+                    ))
                     .child(
                         div()
                             .text_size(crate::theme::font_px(12.0))
@@ -556,7 +558,7 @@ impl MainView {
             .into_any_element()
     }
 
-    fn settings_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn settings_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.palette;
         let preview = self.settings.view.preview_enabled;
         let tree = self.settings.view.show_tree;
@@ -652,7 +654,11 @@ impl MainView {
             )
             .child(accent_dots)
             .when(custom_mode, |this| {
-                this.child(div().w(px(180.0)).child(crate::components::control_height(
+                this.child(div().w(px(180.0)).child(crate::components::input_box(
+                    &palette,
+                    &self.accent_input,
+                    window,
+                    cx,
                     Input::new(&self.accent_input).text_size(crate::theme::body()),
                 )))
             });

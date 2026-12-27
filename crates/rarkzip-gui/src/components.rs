@@ -1,4 +1,6 @@
-use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Colorize as _, Icon};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::theme::Palette;
@@ -32,10 +34,82 @@ pub const HEADER_HEIGHT: f32 = 30.0;
 /// 列表行高度（标准密度）。
 pub const ROW_HEIGHT: f32 = 32.0;
 
-/// 通过 `Styled` 设置高度；`Input` 自带的 `h` 只对多行输入生效，
-/// 单行输入若直接调用会被忽略，因此统一走这个辅助函数。
-pub fn control_height<T: Styled>(element: T) -> T {
-    element.h(px(CONTROL_HEIGHT))
+/// 所有单行输入框共用的外框与聚焦高亮。
+///
+/// 输入框平时是 `line_strong` 的 1px 圆角边框；聚焦时边框保持不动，
+/// 只在底边内侧画一条 2px 的强调色直条（两端留出圆角半径，不跟着圆角上弯）。
+/// 内部 `Input` 关闭自带的胶囊外框和 3px 光晕，由这里统一负责底色、描边与裁剪。
+///
+/// 聚焦状态取自输入框自己的 focus handle；各页面需要订阅
+/// [`observe_input_focus`]，在 Focus/Blur 时通知视图重绘。
+pub fn input_box(
+    palette: &Palette,
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    input: Input,
+) -> Div {
+    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    let input_bg = if palette.dark {
+        palette.line_strong.mix_oklab(transparent_black(), 0.3)
+    } else {
+        palette.bg
+    };
+    let line = palette.line_strong;
+    let accent = palette.accent;
+    let radius = px(crate::theme::RADIUS_MD);
+    // 底边用 1px 内阴影模拟，圆角处顺着外框收弧。
+    let bottom_rule = BoxShadow::new(px(0.0), px(-1.0), line)
+        .inset()
+        .blur_radius(px(0.0));
+    div()
+        .relative()
+        .w_full()
+        .h(px(CONTROL_HEIGHT))
+        .rounded(radius)
+        .bg(input_bg)
+        .border_t_1()
+        .border_l_1()
+        .border_r_1()
+        .border_color(line)
+        .shadow(vec![bottom_rule])
+        .overflow_hidden()
+        // 聚焦下划线是独立的直条，左右各缩进一个圆角半径，两端保持平直。
+        .child(
+            div()
+                .absolute()
+                .left(radius)
+                .right(radius)
+                .bottom(px(0.0))
+                .h(px(2.0))
+                .when(focused, move |this| this.bg(accent)),
+        )
+        // Input 自带的上下 8px padding 在 32px 外框里会把行盒挤得偏下；
+        // 改为零上边距 + 2px 下边距，让行盒在 31px 内容区里垂直居中，
+        // 并按中文字体的行盒中心再上提约 1px（`pb(2px)`）。
+        //
+        // 注意不能写 `input.h_full()`：`Input` 自己有同名的固有方法，只对
+        // 多行模式生效，单行下会被悄悄忽略，高度仍由 rem 驱动的 `input_h`
+        // 决定（主窗口 rem=字号13px 时只有 26px，文字就偏上 3px）。用
+        // `size_full()` 走 `Styled` 把外框真正撑满 32px，不再受 rem 影响。
+        .child(
+            input
+                .appearance(false)
+                .focus_bordered(false)
+                .size_full()
+                .pt(px(0.0))
+                .pb(px(2.0)),
+        )
+}
+
+/// 输入框获得/失去焦点时通知所属视图重绘，让 [`input_box`] 切换底部下划线。
+pub fn observe_input_focus<V: 'static>(cx: &mut Context<V>, state: &Entity<InputState>) {
+    cx.subscribe(state, |_: &mut V, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+            cx.notify();
+        }
+    })
+    .detach();
 }
 
 /// Run a native file dialog away from the GPUI main thread.

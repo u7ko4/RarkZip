@@ -118,6 +118,9 @@ impl MainView {
             apply_signature_paths(&mut state, &sources);
         }
         self.signature_state = Some(state);
+        if let Some(state) = &self.signature_state {
+            crate::components::observe_input_focus(cx, &state.passphrase);
+        }
         cx.notify();
     }
 
@@ -1255,11 +1258,16 @@ impl MainView {
             )
             .child(field(
                 "私钥口令",
-                components::control_height(Input::new(&state.passphrase))
-                    .text_size(theme::body())
-                    .w_full()
-                    .suffix(eye)
-                    .into_any_element(),
+                components::input_box(
+                    &palette,
+                    &state.passphrase,
+                    window,
+                    cx,
+                    Input::new(&state.passphrase)
+                        .text_size(theme::body())
+                        .suffix(eye),
+                )
+                .into_any_element(),
             ));
         let options_section = design::section(
             &palette,

@@ -499,7 +499,7 @@ impl MainView {
 
     pub(crate) fn render_address_bar(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -591,12 +591,19 @@ impl MainView {
             )
             .child(crumb)
             .child(
-                div().w(px(320.0)).flex_shrink_0().child(
-                    crate::components::control_height(Input::new(&self.search))
-                        .text_size(crate::theme::font_px(13.5))
-                        .cleanable(true)
-                        .prefix(icon(IconName::Search, palette.sub, 16.0)),
-                ),
+                div()
+                    .w(px(320.0))
+                    .flex_shrink_0()
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.search,
+                        window,
+                        cx,
+                        Input::new(&self.search)
+                            .text_size(crate::theme::font_px(13.5))
+                            .cleanable(true)
+                            .prefix(icon(IconName::Search, palette.sub, 16.0)),
+                    )),
             )
             .into_any_element()
     }

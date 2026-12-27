@@ -360,6 +360,7 @@ impl QuickView {
         theme::apply(cx, dark, skin, accent);
         let palette = Palette::for_skin(dark, skin).with_accent(accent);
         let language = Language::from_setting(&settings.general.language);
+        gpui_kit::component::set_locale(language.component_locale());
         let custom_titlebar = settings.view.use_custom_titlebar;
 
         let remembered_dir = settings.ui.last_extract_dir.trim().to_string();
@@ -461,6 +462,8 @@ impl QuickView {
             }
         })
         .detach();
+        crate::components::observe_input_focus(cx, &view.dest_input);
+        crate::components::observe_input_focus(cx, &view.password_input);
 
         window.focus(&view.focus_handle, cx);
         let weak = cx.entity().downgrade();
@@ -1687,7 +1690,7 @@ impl QuickView {
         entries
     }
 
-    fn render_folder_step(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_folder_step(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.palette;
         let browse = Button::new("quick-browse")
             .label(self.localized("浏览…"))
@@ -1794,12 +1797,13 @@ impl QuickView {
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(control_height(Input::new(&self.dest_input))),
-                            )
+                            .child(div().flex_1().min_w_0().child(crate::components::input_box(
+                                &palette,
+                                &self.dest_input,
+                                window,
+                                cx,
+                                Input::new(&self.dest_input),
+                            )))
                             .child(browse),
                     ),
             )
@@ -1906,7 +1910,7 @@ impl QuickView {
             .into_any_element()
     }
 
-    fn render_password_step(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_password_step(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.palette;
         let error = self.password_error.clone();
         let prompt = self
@@ -2144,7 +2148,13 @@ impl QuickView {
                             .text_color(palette.sub)
                             .child(self.localized("密码")),
                     )
-                    .child(control_height(Input::new(&self.password_input))),
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.password_input,
+                        window,
+                        cx,
+                        Input::new(&self.password_input),
+                    )),
             )
             .child(picker)
             .child(

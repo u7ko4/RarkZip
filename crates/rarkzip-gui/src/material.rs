@@ -106,7 +106,7 @@ pub fn hwnd_of(window: &gpui_kit::Window) -> isize {
         return 0;
     };
     match handle.as_raw() {
-        RawWindowHandle::Win32(win32) => win32.hwnd.get() as isize,
+        RawWindowHandle::Win32(win32) => win32.hwnd.get(),
         _ => 0,
     }
 }

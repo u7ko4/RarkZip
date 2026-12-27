@@ -228,10 +228,14 @@ impl MainView {
                 pending,
                 error,
                 message,
-            } => self.render_password_modal(archive, pending, error, message, max_height, cx),
-            Modal::Rename { index } => self.render_rename_modal(index, max_height, cx),
-            Modal::NewFolder { parent } => self.render_new_folder_modal(&parent, max_height, cx),
-            Modal::Comment => self.render_comment_modal(max_height, cx),
+            } => {
+                self.render_password_modal(archive, pending, error, message, max_height, window, cx)
+            }
+            Modal::Rename { index } => self.render_rename_modal(index, max_height, window, cx),
+            Modal::NewFolder { parent } => {
+                self.render_new_folder_modal(&parent, max_height, window, cx)
+            }
+            Modal::Comment => self.render_comment_modal(max_height, window, cx),
             Modal::Columns => self.render_columns_modal(max_height, cx),
             Modal::Toolbar => self.render_toolbar_modal(max_height, cx),
             Modal::ConfirmDeletePassword { index } => {
@@ -268,6 +272,7 @@ impl MainView {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_password_modal(
         &mut self,
         archive: PathBuf,
@@ -275,6 +280,7 @@ impl MainView {
         error: Option<String>,
         message: Option<String>,
         max_height: f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -310,10 +316,14 @@ impl MainView {
                     crate::i18n::tr_fmt(self.language, "{}需要密码：{}", &[&action, &archive_name])
                 }))
                 .into_any_element(),
-            crate::components::control_height(Input::new(&self.password_input))
-                .text_size(crate::theme::body())
-                .w_full()
-                .into_any_element(),
+            crate::components::input_box(
+                &palette,
+                &self.password_input,
+                window,
+                cx,
+                Input::new(&self.password_input).text_size(crate::theme::body()),
+            )
+            .into_any_element(),
             div()
                 .text_size(crate::theme::caption())
                 .text_color(palette.muted)
@@ -506,6 +516,7 @@ impl MainView {
         &mut self,
         index: usize,
         max_height: f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -538,11 +549,13 @@ impl MainView {
                 .flex_col()
                 .gap(px(4.0))
                 .child(design::field_label(&palette, self.localized("新路径")))
-                .child(
-                    crate::components::control_height(Input::new(&self.rename_input))
-                        .text_size(crate::theme::body())
-                        .w_full(),
-                )
+                .child(crate::components::input_box(
+                    &palette,
+                    &self.rename_input,
+                    window,
+                    cx,
+                    Input::new(&self.rename_input).text_size(crate::theme::body()),
+                ))
                 .into_any_element(),
         ];
         let footer = vec![
@@ -580,6 +593,7 @@ impl MainView {
         &mut self,
         parent: &str,
         max_height: f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -611,11 +625,13 @@ impl MainView {
                 .flex_col()
                 .gap(px(4.0))
                 .child(design::field_label(&palette, self.localized("文件夹名称")))
-                .child(
-                    crate::components::control_height(Input::new(&self.rename_input))
-                        .text_size(crate::theme::body())
-                        .w_full(),
-                )
+                .child(crate::components::input_box(
+                    &palette,
+                    &self.rename_input,
+                    window,
+                    cx,
+                    Input::new(&self.rename_input).text_size(crate::theme::body()),
+                ))
                 .into_any_element(),
         ];
         let footer = vec![
@@ -649,7 +665,12 @@ impl MainView {
         )
     }
 
-    fn render_comment_modal(&mut self, max_height: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn render_comment_modal(
+        &mut self,
+        max_height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let palette = self.palette;
         let body = vec![
             div()
@@ -658,11 +679,16 @@ impl MainView {
                 .text_color(palette.muted)
                 .child(self.localized("ZIP 归档注释；留空表示清除注释"))
                 .into_any_element(),
-            crate::components::control_height(Input::new(&self.comment_input))
-                .font_family(crate::theme::ui_font_family())
-                .text_size(crate::theme::body())
-                .w_full()
-                .into_any_element(),
+            crate::components::input_box(
+                &palette,
+                &self.comment_input,
+                window,
+                cx,
+                Input::new(&self.comment_input)
+                    .font_family(crate::theme::ui_font_family())
+                    .text_size(crate::theme::body()),
+            )
+            .into_any_element(),
         ];
         let footer = vec![
             design::dialog_secondary_button(
@@ -694,7 +720,7 @@ impl MainView {
 
     pub(in crate::app) fn render_password_manager_page(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -753,22 +779,26 @@ impl MainView {
                     .flex_1()
                     .min_w_0()
                     .child(design::field_label(&palette, self.localized("新密码")))
-                    .child(
-                        crate::components::control_height(Input::new(&self.password_new))
-                            .text_size(crate::theme::body())
-                            .w_full(),
-                    ),
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.password_new,
+                        window,
+                        cx,
+                        Input::new(&self.password_new).text_size(crate::theme::body()),
+                    )),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .child(design::field_label(&palette, self.localized("备注")))
-                    .child(
-                        crate::components::control_height(Input::new(&self.password_note))
-                            .text_size(crate::theme::body())
-                            .w_full(),
-                    ),
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.password_note,
+                        window,
+                        cx,
+                        Input::new(&self.password_note).text_size(crate::theme::body()),
+                    )),
             )
             .child(
                 Button::new("pw-add")
@@ -1168,6 +1198,7 @@ impl MainView {
 
     pub(in crate::app) fn render_password_recovery_page(
         &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -1518,11 +1549,13 @@ impl MainView {
                             "掩码：?l 小写  ?u 大写  ?d 数字  ?s 符号  ?a 全部  ?? 问号",
                         )),
                 )
-                .child(
-                    crate::components::control_height(Input::new(&self.recovery_mask))
-                        .text_size(crate::theme::body())
-                        .w_full(),
-                )
+                .child(crate::components::input_box(
+                    &palette,
+                    &self.recovery_mask,
+                    window,
+                    cx,
+                    Input::new(&self.recovery_mask).text_size(crate::theme::body()),
+                ))
                 .into_any_element(),
             RecoveryUiMode::Brute => {
                 let min_stepper = design::stepper(
@@ -1557,11 +1590,13 @@ impl MainView {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
-                    .child(
-                        crate::components::control_height(Input::new(&self.recovery_charset))
-                            .text_size(crate::theme::body())
-                            .w_full(),
-                    )
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.recovery_charset,
+                        window,
+                        cx,
+                        Input::new(&self.recovery_charset).text_size(crate::theme::body()),
+                    ))
                     .child(
                         div()
                             .flex()
@@ -2382,14 +2417,13 @@ impl MainView {
                     .child(icon(IconName::Target, palette.sub, 14.0))
                     .child(tr(language, "校验")),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(crate::components::control_height(Input::new(
-                        &self.hash_verify_input,
-                    ))),
-            )
+            .child(div().flex_1().min_w_0().child(crate::components::input_box(
+                &palette,
+                &self.hash_verify_input,
+                window,
+                cx,
+                Input::new(&self.hash_verify_input),
+            )))
             .child(
                 div()
                     .flex_none()
@@ -3104,7 +3138,7 @@ impl MainView {
 
     pub(in crate::app) fn render_new_archive_page(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.palette;
@@ -3337,11 +3371,13 @@ impl MainView {
                     .flex_1()
                     .min_w_0()
                     .child(design::field_label(&palette, self.localized("压缩包名")))
-                    .child(
-                        crate::components::control_height(Input::new(&self.new_name))
-                            .text_size(crate::theme::body())
-                            .w_full(),
-                    ),
+                    .child(crate::components::input_box(
+                        &palette,
+                        &self.new_name,
+                        window,
+                        cx,
+                        Input::new(&self.new_name).text_size(crate::theme::body()),
+                    )),
             )
             .child(
                 div()
@@ -3478,11 +3514,13 @@ impl MainView {
                 &palette,
                 self.localized("密码（留空不加密）"),
             ))
-            .child(
-                crate::components::control_height(Input::new(&self.new_password))
-                    .text_size(crate::theme::body())
-                    .w_full(),
-            );
+            .child(crate::components::input_box(
+                &palette,
+                &self.new_password,
+                window,
+                cx,
+                Input::new(&self.new_password).text_size(crate::theme::body()),
+            ));
         if sfx && !password.is_empty() {
             password_column = password_column.child(
                 div()
@@ -3521,11 +3559,13 @@ impl MainView {
                 .flex_1()
                 .min_w_0()
                 .child(design::field_label(&palette, self.localized("排除过滤器")))
-                .child(
-                    crate::components::control_height(Input::new(&self.exclude_input))
-                        .text_size(crate::theme::body())
-                        .w_full(),
-                ),
+                .child(crate::components::input_box(
+                    &palette,
+                    &self.exclude_input,
+                    window,
+                    cx,
+                    Input::new(&self.exclude_input).text_size(crate::theme::body()),
+                )),
         );
 
         let checks = div()
@@ -3741,11 +3781,13 @@ impl MainView {
                             &palette,
                         ))
                         .child(design::field_label(&palette, self.localized("压缩包注释")))
-                        .child(
-                            crate::components::control_height(Input::new(&self.new_comment))
-                                .text_size(crate::theme::body())
-                                .w_full(),
-                        )
+                        .child(crate::components::input_box(
+                            &palette,
+                            &self.new_comment,
+                            window,
+                            cx,
+                            Input::new(&self.new_comment).text_size(crate::theme::body()),
+                        ))
                         .child(
                             div()
                                 .text_size(crate::theme::caption())

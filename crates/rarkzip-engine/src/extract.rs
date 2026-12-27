@@ -361,7 +361,7 @@ fn extract_inner(
 
     let (info, working_password) = open_with_password_resolution(path, options, sink, nested)?;
 
-    let (dest, strip_prefix) = resolve_destination(path, &info, options);
+    let (dest, strip_prefix) = resolve_destination(path, &info, options, nested);
     std::fs::create_dir_all(crate::paths::to_extended(&dest))?;
 
     let motw = if options.propagate_motw {
@@ -762,12 +762,19 @@ fn resolve_destination(
     path: &Path,
     info: &ArchiveInfo,
     options: &ExtractOptions,
+    nested: bool,
 ) -> (PathBuf, Option<String>) {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
+    // 嵌套解压沿用智能判断：单根文件夹直接留在父目录并保留该根，避免
+    // `test.zip` 内的 `test/xxx` 变成 `test/test/xxx`。单文件/多根仍包一层
+    // 与归档同名的文件夹，避免文件散落在外层目录里。
+    if nested && matches!(options.mode, ExtractMode::Folder) && single_root(info).is_some() {
+        return (parent, None);
+    }
     match &options.mode {
         ExtractMode::Smart => {
             let target = smart_target(path, info);

@@ -92,6 +92,17 @@ impl Language {
         }
     }
 
+    /// gpui-component 自带文案（输入框右键菜单等）使用的 locale 标签。
+    /// 组件库只带 en / pt-BR / ru / zh-CN 等少量语言，其余语言回退英文。
+    pub fn component_locale(self) -> &'static str {
+        match self {
+            Self::Zh => "zh-CN",
+            Self::Pt => "pt-BR",
+            Self::Ru => "ru",
+            _ => "en",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Zh => "简体中文",

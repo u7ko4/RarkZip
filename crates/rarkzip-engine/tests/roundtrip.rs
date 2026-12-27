@@ -527,6 +527,47 @@ fn nested_archive_is_extracted() {
 }
 
 #[test]
+fn nested_single_root_folder_is_not_duplicated() {
+    let temp = TempDir::new().unwrap();
+    let inner_source = temp.path().join("inner-source");
+    write(&inner_source.join("test/xxx.txt"), b"nested root");
+    let inner = temp.path().join("test.zip");
+    create_archive(
+        std::slice::from_ref(&inner_source.join("test")),
+        &inner,
+        &options(ArchiveFormat::Zip),
+        &NoopSink,
+    )
+    .unwrap();
+
+    let outer_source = temp.path().join("bundle");
+    write(&outer_source.join("readme.txt"), b"outer");
+    fs::copy(&inner, outer_source.join("test.zip")).unwrap();
+    let outer = temp.path().join("bundle.zip");
+    create_archive(
+        std::slice::from_ref(&outer_source),
+        &outer,
+        &options(ArchiveFormat::Zip),
+        &NoopSink,
+    )
+    .unwrap();
+
+    let out = temp.path().join("nested-root-out");
+    let extract_opts = ExtractOptions {
+        mode: ExtractMode::Custom(out.clone()),
+        nested_depth: 3,
+        ..Default::default()
+    };
+    let result = extract_archive(&outer, &extract_opts, &NoopSink).unwrap();
+    assert_eq!(result.nested_archives, 1);
+    assert_eq!(
+        fs::read(out.join("bundle/test/xxx.txt")).unwrap(),
+        b"nested root"
+    );
+    assert!(!out.join("bundle/test/test").exists());
+}
+
+#[test]
 fn zip_slip_is_rejected() {
     let temp = TempDir::new().unwrap();
     let archive = temp.path().join("evil.zip");
@@ -1111,6 +1152,34 @@ fn split_7z_volumes_are_assembled() {
 }
 
 #[test]
+fn split_7z_volumes_with_different_masks_are_assembled() {
+    let temp = TempDir::new().unwrap();
+    let source = sample_tree(temp.path());
+    let archive = temp.path().join("split.7z");
+    create_archive(
+        std::slice::from_ref(&source),
+        &archive,
+        &options(ArchiveFormat::SevenZ),
+        &NoopSink,
+    )
+    .unwrap();
+    let bytes = fs::read(&archive).unwrap();
+    let cut = bytes.len() * 2 / 3;
+    let first = temp.path().join("split.7z.删除汉字部分001");
+    let second = temp.path().join("split.7z.002保留非汉字部分");
+    fs::write(&first, &bytes[..cut]).unwrap();
+    fs::write(&second, &bytes[cut..]).unwrap();
+    fs::remove_file(&archive).unwrap();
+
+    // 两卷的伪装文字位置不同，但共享 `.7z` 基础和连续卷号 001/002。
+    assert!(rarkzip_engine::volumes::is_continuation(&second).unwrap());
+    assert!(!rarkzip_engine::volumes::is_continuation(&first).unwrap());
+    let info = open_archive(&first, &OpenOptions::default()).unwrap();
+    assert_eq!(info.format, ArchiveFormat::SevenZ);
+    assert_eq!(info.file_count(), 3);
+}
+
+#[test]
 fn zip_edit_rename_delete_and_comment() {
     let temp = TempDir::new().unwrap();
     let source = sample_tree(temp.path());
@@ -1459,7 +1528,7 @@ fn parent_password_survives_unencrypted_intermediate_layer() {
     let result = extract_archive(&outer, &extract_options, &NoopSink).unwrap();
     assert_eq!(result.nested_archives, 2);
     assert_eq!(
-        fs::read(out.join("outer/middle/middle/inner/inner.txt")).unwrap(),
+        fs::read(out.join("outer/middle/inner/inner.txt")).unwrap(),
         b"deep inner"
     );
 }
@@ -2042,6 +2111,44 @@ fn split_header_encrypted_7z_uses_password_book() {
     let out = temp.path().join("split-book-out");
     extract_archive(
         &outcome.dest,
+        &ExtractOptions {
+            mode: ExtractMode::Custom(out.clone()),
+            password: None,
+            passwords: vec!["wrong-pass".to_string(), "book-secret".to_string()],
+            propagate_motw: false,
+            nested_depth: 0,
+            ..Default::default()
+        },
+        &NoopSink,
+    )
+    .unwrap();
+    assert_eq!(fs::read(out.join("payload.bin")).unwrap(), content);
+}
+
+#[test]
+fn disguised_pe_with_offset_7z_uses_password_book() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("payload.bin");
+    let content = pseudo_random_bytes(180_000, 0x1357_9BDF);
+    write(&source, &content);
+    let archive = temp.path().join("plain.7z");
+    let mut create = options(ArchiveFormat::SevenZ);
+    create.password = Some("book-secret".to_string());
+    create_archive(std::slice::from_ref(&source), &archive, &create, &NoopSink).unwrap();
+
+    // 模拟 PE 伪装：归档起始偏移大于嵌套扫描的 64 KiB 探测窗口，
+    // 首层仍应被识别为可快速试密的头加密 7z。
+    let archive_bytes = fs::read(&archive).unwrap();
+    let disguised = temp.path().join("disguised.ppt");
+    let mut bytes = vec![b'M', b'Z'];
+    bytes.resize(128 * 1024, 0);
+    bytes.extend_from_slice(&archive_bytes);
+    write(&disguised, &bytes);
+    assert!(rarkzip_engine::supports_quick_password_test(&disguised));
+
+    let out = temp.path().join("disguised-out");
+    extract_archive(
+        &disguised,
         &ExtractOptions {
             mode: ExtractMode::Custom(out.clone()),
             password: None,
