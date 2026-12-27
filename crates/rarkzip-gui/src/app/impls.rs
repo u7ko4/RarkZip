@@ -2693,8 +2693,8 @@ fn ensure_archive_name(name: &str, format: ArchiveFormat) -> String {
         return name;
     }
     for suffix in [
-        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tgz", "tbz2", "tbz", "txz", "tzst", "zip", "7z",
-        "tar", "gz", "bz2", "xz", "zst", "exe",
+        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.zstd", "tgz", "tbz2", "tbz", "txz", "tzst",
+        "zip", "7z", "tar", "gz", "bz2", "xz", "zst", "zstd", "exe",
     ] {
         if lower.ends_with(&format!(".{suffix}")) {
             let stem = &name[..name.len() - suffix.len() - 1];
@@ -2712,8 +2712,8 @@ pub(crate) fn ensure_sfx_name(name: &str) -> String {
     let mut base = name.trim_end_matches([' ', '.']).to_string();
     let lower = base.to_ascii_lowercase();
     for suffix in [
-        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tgz", "tbz2", "tbz", "txz", "tzst", "zip", "7z",
-        "tar", "gz", "bz2", "xz", "zst", "exe",
+        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.zstd", "tgz", "tbz2", "tbz", "txz", "tzst",
+        "zip", "7z", "tar", "gz", "bz2", "xz", "zst", "zstd", "exe",
     ] {
         if lower.ends_with(&format!(".{suffix}")) {
             base.truncate(base.len() - suffix.len() - 1);

@@ -2155,8 +2155,8 @@ impl MainView {
                 .add_filter(
                     archive_filter,
                     &[
-                        "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "zst", "tgz", "tbz", "txz",
-                        "tzst", "zipx",
+                        "zip", "zipx", "7z", "rar", "tar", "gz", "bz2", "xz", "zst", "zstd", "tgz",
+                        "tbz", "txz", "tzst",
                     ],
                 )
                 .pick_file()

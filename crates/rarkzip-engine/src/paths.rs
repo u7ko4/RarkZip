@@ -100,7 +100,16 @@ pub fn archive_stem(path: &Path) -> String {
         .unwrap_or_else(|| "archive".to_string());
     let lower = name.to_ascii_lowercase();
     for suffix in [
-        ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tbz", ".txz", ".tzst",
+        ".tar.gz",
+        ".tar.bz2",
+        ".tar.xz",
+        ".tar.zst",
+        ".tar.zstd",
+        ".tgz",
+        ".tbz2",
+        ".tbz",
+        ".txz",
+        ".tzst",
     ] {
         if lower.ends_with(suffix) {
             return name[..name.len() - suffix.len()].to_string();

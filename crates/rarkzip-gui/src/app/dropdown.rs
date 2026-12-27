@@ -620,8 +620,9 @@ fn replace_archive_extension(name: &str, format: ArchiveFormat) -> String {
         return name.to_string();
     }
     for suffix in [
-        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tgz", "tbz2", "tbz", "txz", "tzst", "zipx",
-        "zip", "7z", "tar", "gz", "bz2", "xz", "zst", "exe", "lzh", "lha", "iso", "zpaq",
+        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.zstd", "tgz", "tbz2", "tbz", "txz", "tzst",
+        "zipx", "zip", "7z", "tar", "gz", "bz2", "xz", "zst", "zstd", "exe", "lzh", "lha", "iso",
+        "zpaq",
     ] {
         if lower.ends_with(&format!(".{suffix}")) {
             let stem = &name[..name.len() - suffix.len() - 1];

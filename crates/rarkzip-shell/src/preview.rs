@@ -38,6 +38,25 @@ pub(crate) mod imp {
     use winreg::RegKey;
 
     const PREVIEW_HANDLER_IID: &str = "{8895b1c6-b41f-4c1c-a562-0d564250836f}";
+    const PREVIEW_EXTENSIONS: &[&str] = &[
+        ".zip",
+        ".zipx",
+        ".7z",
+        ".rar",
+        ".tar",
+        ".gz",
+        ".tgz",
+        ".bz2",
+        ".tbz2",
+        ".tbz",
+        ".xz",
+        ".txz",
+        ".zst",
+        ".zstd",
+        ".tar.zst",
+        ".tar.zstd",
+        ".tzst",
+    ];
 
     pub fn preview_clsid() -> GUID {
         GUID::from_u128(0x6f1b4a52_3c7d_4e21_9a5b_2f8c1d4e6a70)
@@ -394,7 +413,7 @@ pub(crate) mod imp {
         let (inproc, _) = key.create_subkey("InprocServer32")?;
         inproc.set_value("", &dll.to_string_lossy().to_string())?;
         inproc.set_value("ThreadingModel", &"Apartment")?;
-        for ext in [".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".xz", ".zst"] {
+        for ext in PREVIEW_EXTENSIONS {
             let path = format!("{ext}\\ShellEx\\{PREVIEW_HANDLER_IID}");
             let (key, _) = classes.create_subkey(&path)?;
             key.set_value("", &clsid)?;
@@ -406,7 +425,7 @@ pub(crate) mod imp {
         let classes = RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags("Software\\Classes", KEY_ALL_ACCESS)?;
         let clsid = preview_clsid_string();
-        for ext in [".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".xz", ".zst"] {
+        for ext in PREVIEW_EXTENSIONS {
             let path = format!("{ext}\\ShellEx\\{PREVIEW_HANDLER_IID}");
             let _ = classes.delete_subkey_all(&path);
         }

@@ -22,8 +22,30 @@ use crate::paths::to_extended;
 
 /// 文件名里可识别的归档扩展名标记；长的排在前面，避免 `.tar.gz` 被先匹配成 `.gz`。
 const ARCHIVE_TOKENS: &[&str] = &[
-    ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".zipx", ".zip", ".7z", ".rar", ".tar", ".tgz",
-    ".tbz", ".txz", ".tzst", ".gz", ".bz2", ".xz", ".zst", ".cab", ".iso", ".lzh", ".lha", ".zpaq",
+    ".tar.gz",
+    ".tar.bz2",
+    ".tar.xz",
+    ".tar.zst",
+    ".tar.zstd",
+    ".zipx",
+    ".zip",
+    ".7z",
+    ".rar",
+    ".tar",
+    ".tgz",
+    ".tbz",
+    ".txz",
+    ".tzst",
+    ".gz",
+    ".bz2",
+    ".xz",
+    ".zst",
+    ".zstd",
+    ".cab",
+    ".iso",
+    ".lzh",
+    ".lha",
+    ".zpaq",
 ];
 
 /// 分卷的命名方式。
@@ -71,7 +93,12 @@ pub fn detect(path: &Path) -> Result<Option<VolumeSet>> {
     if name.is_empty() {
         return Ok(None);
     }
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    // 裸文件名（例如命令行传入 `archive.zst`）的 parent 是空路径而不是 `.`；
+    // 直接拿空路径读目录会报“系统找不到指定的路径”。
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
 
     if let Some(set) = detect_rar_parts(parent, name)? {
         return Ok(Some(set));
@@ -548,6 +575,7 @@ pub fn name_format(path: &Path) -> Option<ArchiveFormat> {
         (".tar.gz", ArchiveFormat::TarGz),
         (".tar.bz2", ArchiveFormat::TarBz2),
         (".tar.xz", ArchiveFormat::TarXz),
+        (".tar.zstd", ArchiveFormat::TarZst),
         (".tar.zst", ArchiveFormat::TarZst),
         (".zip", ArchiveFormat::Zip),
         (".zipx", ArchiveFormat::Zipx),
@@ -557,6 +585,7 @@ pub fn name_format(path: &Path) -> Option<ArchiveFormat> {
         (".gz", ArchiveFormat::Gz),
         (".bz2", ArchiveFormat::Bz2),
         (".xz", ArchiveFormat::Xz),
+        (".zstd", ArchiveFormat::Zst),
         (".zst", ArchiveFormat::Zst),
         (".cab", ArchiveFormat::Cab),
         (".iso", ArchiveFormat::Iso),

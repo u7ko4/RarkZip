@@ -143,13 +143,17 @@ pub fn sniff_with_window(path: &Path, head_window: usize) -> Result<Option<Sniff
         };
         return Ok(Some(SniffResult::new(format, 0)));
     }
-    if head.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) {
+    if let Some(offset) = zstd_payload_offset(&head) {
         let format = if probe_compressed_tar(path, ArchiveFormat::Zst) {
             ArchiveFormat::TarZst
         } else {
             ArchiveFormat::Zst
         };
-        return Ok(Some(SniffResult::new(format, 0)));
+        let mut result = SniffResult::new(format, offset as u64);
+        if offset > 0 {
+            result.note = Some(format!("已跳过 {offset} 字节 Zstd 可跳过帧"));
+        }
+        return Ok(Some(result));
     }
 
     // 6. 未压缩 tar。
@@ -367,6 +371,26 @@ fn payload_is_zip(path: &Path, payload: u64) -> Result<bool> {
         return Ok(false);
     }
     Ok(&magic == ZIP_LOCAL || &magic == ZIP_EOCD || &magic == ZIP_SPANNED)
+}
+
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+/// Zstd 规范允许在数据帧之前放任意数量的可跳过帧（magic 0x184D2A50..=0x184D2A5F，
+/// 后跟 4 字节小端长度与填充数据）；返回第一个数据帧的起始偏移。
+fn zstd_payload_offset(head: &[u8]) -> Option<usize> {
+    let mut offset = 0usize;
+    loop {
+        let magic = head.get(offset..offset + 4)?;
+        if magic == ZSTD_MAGIC {
+            return Some(offset);
+        }
+        if !(0x50..=0x5F).contains(&magic[0]) || magic[1..] != [0x2A, 0x4D, 0x18] {
+            return None;
+        }
+        let length =
+            u32::from_le_bytes(head.get(offset + 4..offset + 8)?.try_into().ok()?) as usize;
+        offset = offset.checked_add(8)?.checked_add(length)?;
+    }
 }
 
 fn probe_compressed_tar(path: &Path, compression: ArchiveFormat) -> bool {

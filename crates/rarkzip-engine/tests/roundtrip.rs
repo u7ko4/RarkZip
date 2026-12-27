@@ -402,6 +402,141 @@ fn single_xz_and_zstd_stream_sizes_are_reported() {
 }
 
 #[test]
+fn zstd_tar_and_zip_method_roundtrip() {
+    let temp = TempDir::new().unwrap();
+    let source = sample_tree(temp.path());
+
+    let tar_zst = temp.path().join("photos.tar.zst");
+    let outcome = create_archive(
+        std::slice::from_ref(&source),
+        &tar_zst,
+        &options(ArchiveFormat::TarZst),
+        &NoopSink,
+    )
+    .unwrap();
+    assert_eq!(outcome.format, ArchiveFormat::TarZst);
+    let info = open_archive(&tar_zst, &OpenOptions::default()).unwrap();
+    assert_eq!(info.format, ArchiveFormat::TarZst);
+    assert!(info
+        .entries
+        .iter()
+        .any(|entry| entry.path == "photos/README.txt" && entry.method == "Zstd"));
+    let out = temp.path().join("tar-zst-out");
+    extract_archive(
+        &tar_zst,
+        &ExtractOptions {
+            mode: ExtractMode::Custom(out.clone()),
+            nested_depth: 0,
+            ..Default::default()
+        },
+        &NoopSink,
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(out.join("photos/README.txt")).unwrap(),
+        b"RarkZip sample archive"
+    );
+    let report = verify_archive(&tar_zst, None, &NoopSink).unwrap();
+    assert_eq!(report.entries, 3);
+
+    for (format, name) in [
+        (ArchiveFormat::Zip, "photos-zstd.zip"),
+        (ArchiveFormat::Zipx, "photos-zstd.zipx"),
+    ] {
+        let archive = temp.path().join(name);
+        let mut opts = options(format);
+        opts.zip_algorithm = ZipAlgorithm::Zstd;
+        create_archive(std::slice::from_ref(&source), &archive, &opts, &NoopSink).unwrap();
+        let info = open_archive(&archive, &OpenOptions::default()).unwrap();
+        assert_eq!(info.format, format);
+        assert!(info
+            .entries
+            .iter()
+            .filter(|entry| !entry.is_dir)
+            .all(|entry| entry.method == "Zstd"));
+        let out = temp.path().join(format!("out-{name}"));
+        extract_archive(
+            &archive,
+            &ExtractOptions {
+                mode: ExtractMode::Custom(out.clone()),
+                nested_depth: 0,
+                ..Default::default()
+            },
+            &NoopSink,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(out.join("photos/README.txt")).unwrap(),
+            b"RarkZip sample archive"
+        );
+    }
+}
+
+#[test]
+fn zstd_extensions_and_alias_are_recognized() {
+    assert_eq!(
+        ArchiveFormat::from_extension(Path::new("data.zst")),
+        Some(ArchiveFormat::Zst)
+    );
+    assert_eq!(
+        ArchiveFormat::from_extension(Path::new("data.zstd")),
+        Some(ArchiveFormat::Zst)
+    );
+    assert_eq!(
+        ArchiveFormat::from_extension(Path::new("bundle.tar.zst")),
+        Some(ArchiveFormat::TarZst)
+    );
+    assert_eq!(
+        ArchiveFormat::from_extension(Path::new("bundle.tar.zstd")),
+        Some(ArchiveFormat::TarZst)
+    );
+    assert_eq!(ArchiveFormat::from_name("zstd"), Some(ArchiveFormat::Zst));
+    assert_eq!(
+        ArchiveFormat::from_name("tar.zstd"),
+        Some(ArchiveFormat::TarZst)
+    );
+    assert_eq!(
+        rarkzip_engine::volumes::name_format(Path::new("bundle.tar.zstd")),
+        Some(ArchiveFormat::TarZst)
+    );
+    assert_eq!(
+        rarkzip_engine::volumes::name_format(Path::new("data.zstd")),
+        Some(ArchiveFormat::Zst)
+    );
+}
+
+#[test]
+fn zstd_stream_with_leading_skippable_frame_extracts() {
+    let temp = TempDir::new().unwrap();
+    let payload = b"zstd skippable frame payload ".repeat(200);
+    let compressed = zstd::stream::encode_all(&payload[..], 3).unwrap();
+    let mut bytes = vec![0x50, 0x2A, 0x4D, 0x18];
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    bytes.extend_from_slice(b"skip");
+    bytes.extend_from_slice(&compressed);
+    let archive = temp.path().join("skip.zstd");
+    fs::write(&archive, bytes).unwrap();
+
+    let info = open_archive(&archive, &OpenOptions::default()).unwrap();
+    assert_eq!(info.format, ArchiveFormat::Zst);
+    assert_eq!(info.payload_offset, 12);
+    assert_eq!(info.entries[0].size, payload.len() as u64);
+
+    let out = temp.path().join("skip-out");
+    extract_archive(
+        &archive,
+        &ExtractOptions {
+            mode: ExtractMode::Custom(out.clone()),
+            nested_depth: 0,
+            ..Default::default()
+        },
+        &NoopSink,
+    )
+    .unwrap();
+    assert_eq!(fs::read(out.join("skip")).unwrap(), payload);
+}
+
+#[test]
 fn rar_extraction_does_not_auto_try_password_book() {
     let temp = TempDir::new().unwrap();
     let rar = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/crypted.rar");
