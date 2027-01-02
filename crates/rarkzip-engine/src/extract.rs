@@ -86,15 +86,31 @@ pub struct SmartTarget {
 /// 1. 单个文件 → 当前目录；
 /// 2. 单个根文件夹 → 当前目录，保留该根文件夹；
 /// 3. 其他结构 → 与压缩包同名的文件夹。
+///
+/// 若直接解压到当前目录会覆盖压缩包自身（例如 `same.zip` 内含 `same.zip`
+/// 文件或文件夹），改为解压到不冲突的同名文件夹，避免创建/写入失败。
 pub fn smart_target(path: &Path, info: &ArchiveInfo) -> SmartTarget {
+    smart_target_with_strip(path, info, false)
+}
+
+fn smart_target_with_strip(path: &Path, info: &ArchiveInfo, strip_root: bool) -> SmartTarget {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
     let files: Vec<_> = info.entries.iter().filter(|entry| !entry.is_dir).collect();
+    let protected = protected_targets(path);
+    let strip = if strip_root { single_root(info) } else { None };
 
     if info.entries.len() == 1 && files.len() == 1 {
+        if targets_collide(info, &parent, strip.as_deref(), &protected) {
+            return SmartTarget {
+                dest: unique_path(&parent, &archive_stem(path), None),
+                strip_prefix: None,
+                reason: "与压缩包同名：改解压到不冲突的同名文件夹".to_string(),
+            };
+        }
         return SmartTarget {
             dest: parent,
             strip_prefix: None,
@@ -103,6 +119,13 @@ pub fn smart_target(path: &Path, info: &ArchiveInfo) -> SmartTarget {
     }
 
     if single_root(info).is_some() {
+        if targets_collide(info, &parent, strip.as_deref(), &protected) {
+            return SmartTarget {
+                dest: unique_path(&parent, &archive_stem(path), None),
+                strip_prefix: None,
+                reason: "与压缩包同名：改解压到不冲突的同名文件夹".to_string(),
+            };
+        }
         return SmartTarget {
             dest: parent,
             strip_prefix: None,
@@ -116,6 +139,73 @@ pub fn smart_target(path: &Path, info: &ArchiveInfo) -> SmartTarget {
         strip_prefix: None,
         reason: "多根条目：解压到不冲突的同名文件夹".to_string(),
     }
+}
+
+/// 解压时不可覆盖的源文件（压缩包本身及其分卷）。
+fn protected_targets(path: &Path) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    keys.insert(path_key(path));
+    if let Ok(parts) = crate::volumes::part_paths(path) {
+        for part in parts {
+            keys.insert(path_key(&part));
+        }
+    }
+    keys
+}
+
+fn path_key(path: &Path) -> String {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let text = absolute.to_string_lossy().replace('/', "\\");
+    let trimmed = text.strip_prefix(r"\\?\").unwrap_or(&text).to_string();
+    if cfg!(windows) {
+        trimmed.to_lowercase()
+    } else {
+        trimmed
+    }
+}
+
+fn strip_entry_prefix_for_match<'a>(name: &'a str, prefix: Option<&str>) -> &'a str {
+    match prefix {
+        Some(prefix) if !prefix.is_empty() => {
+            let with_slash = format!("{prefix}/");
+            name.strip_prefix(&with_slash)
+                .or_else(|| (name == prefix).then_some(""))
+                .unwrap_or(name)
+        }
+        _ => name,
+    }
+}
+
+/// 判断按当前目标目录解压时，是否有条目（或其父目录）会写到源压缩包/分卷上。
+fn targets_collide(
+    info: &ArchiveInfo,
+    dest: &Path,
+    strip_prefix: Option<&str>,
+    protected: &HashSet<String>,
+) -> bool {
+    if protected.contains(&path_key(dest)) {
+        return true;
+    }
+    for entry in &info.entries {
+        if entry.path.is_empty() {
+            continue;
+        }
+        let relative = strip_entry_prefix_for_match(&entry.path, strip_prefix);
+        if relative.is_empty() {
+            continue;
+        }
+        let Ok(segments) = crate::paths::entry_segments(relative) else {
+            continue;
+        };
+        let mut candidate = dest.to_path_buf();
+        for segment in segments {
+            candidate.push(segment);
+            if protected.contains(&path_key(&candidate)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn single_root(info: &ArchiveInfo) -> Option<String> {
@@ -772,44 +862,61 @@ fn resolve_destination(
     // 嵌套解压沿用智能判断：单根文件夹直接留在父目录并保留该根，避免
     // `test.zip` 内的 `test/xxx` 变成 `test/test/xxx`。单文件/多根仍包一层
     // 与归档同名的文件夹，避免文件散落在外层目录里。
-    if nested && matches!(options.mode, ExtractMode::Folder) && single_root(info).is_some() {
-        return (parent, None);
+    let (dest, strip) =
+        if nested && matches!(options.mode, ExtractMode::Folder) && single_root(info).is_some() {
+            (parent.clone(), None)
+        } else {
+            match &options.mode {
+                ExtractMode::Smart => {
+                    let target = smart_target_with_strip(path, info, options.strip_root);
+                    let strip = if options.strip_root {
+                        target.strip_prefix.clone().or_else(|| single_root(info))
+                    } else {
+                        target.strip_prefix
+                    };
+                    (target.dest, strip)
+                }
+                ExtractMode::Here => {
+                    let strip = if options.strip_root {
+                        single_root(info)
+                    } else {
+                        None
+                    };
+                    (parent.clone(), strip)
+                }
+                ExtractMode::Folder => {
+                    let strip = if options.strip_root {
+                        single_root(info)
+                    } else {
+                        None
+                    };
+                    (parent.join(archive_stem(path)), strip)
+                }
+                ExtractMode::Custom(dest) => {
+                    let strip = if options.strip_root {
+                        single_root(info)
+                    } else {
+                        None
+                    };
+                    (dest.clone(), strip)
+                }
+            }
+        };
+
+    let protected = protected_targets(path);
+    if targets_collide(info, &dest, strip.as_deref(), &protected) {
+        // 目标位置与压缩包/分卷本身重叠：退回不冲突的同名文件夹。
+        let base = if protected.contains(&path_key(&dest)) {
+            dest.parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."))
+        } else {
+            dest
+        };
+        return (unique_path(&base, &archive_stem(path), None), strip);
     }
-    match &options.mode {
-        ExtractMode::Smart => {
-            let target = smart_target(path, info);
-            let strip = if options.strip_root {
-                target.strip_prefix.clone().or_else(|| single_root(info))
-            } else {
-                target.strip_prefix
-            };
-            (target.dest, strip)
-        }
-        ExtractMode::Here => {
-            let strip = if options.strip_root {
-                single_root(info)
-            } else {
-                None
-            };
-            (parent, strip)
-        }
-        ExtractMode::Folder => {
-            let strip = if options.strip_root {
-                single_root(info)
-            } else {
-                None
-            };
-            (parent.join(archive_stem(path)), strip)
-        }
-        ExtractMode::Custom(dest) => {
-            let strip = if options.strip_root {
-                single_root(info)
-            } else {
-                None
-            };
-            (dest.clone(), strip)
-        }
-    }
+    (dest, strip)
 }
 
 /// 把目录索引展开成包含其下所有条目的索引集合。

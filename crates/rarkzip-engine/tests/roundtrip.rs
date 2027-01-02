@@ -2355,3 +2355,190 @@ fn rar_wrong_provided_password_fails_in_extraction() {
         "unexpected error: {error:?}"
     );
 }
+
+fn write_zip_entries(path: &Path, entries: &[(&str, &[u8])]) {
+    let file = File::create(path).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+    for (name, content) in entries {
+        if name.ends_with('/') {
+            writer
+                .add_directory(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+        } else {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content).unwrap();
+        }
+    }
+    writer.finish().unwrap();
+}
+
+#[test]
+fn smart_extract_root_folder_named_like_archive_does_not_overwrite_source() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("same.zip");
+    write_zip_entries(
+        &archive,
+        &[("same.zip/", b""), ("same.zip/inside.txt", b"inside")],
+    );
+    let original = fs::read(&archive).unwrap();
+
+    let result = extract_archive(&archive, &ExtractOptions::default(), &NoopSink).unwrap();
+    assert_eq!(result.dest, temp.path().join("same"));
+    assert_eq!(fs::read(&archive).unwrap(), original);
+    assert_eq!(
+        fs::read(temp.path().join("same/same.zip/inside.txt")).unwrap(),
+        b"inside"
+    );
+}
+
+#[test]
+fn smart_extract_single_file_named_like_archive_does_not_overwrite_source() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("single.zip");
+    write_zip_entries(&archive, &[("single.zip", b"inner content")]);
+    let original = fs::read(&archive).unwrap();
+
+    let result = extract_archive(&archive, &ExtractOptions::default(), &NoopSink).unwrap();
+    assert_eq!(result.dest, temp.path().join("single"));
+    assert_eq!(fs::read(&archive).unwrap(), original);
+    assert_eq!(
+        fs::read(temp.path().join("single/single.zip")).unwrap(),
+        b"inner content"
+    );
+}
+
+#[test]
+fn here_extract_root_named_like_archive_falls_back_to_subfolder() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("same.zip");
+    write_zip_entries(
+        &archive,
+        &[("same.zip/", b""), ("same.zip/inside.txt", b"inside")],
+    );
+    let original = fs::read(&archive).unwrap();
+
+    extract_archive(
+        &archive,
+        &ExtractOptions {
+            mode: ExtractMode::Here,
+            nested_depth: 0,
+            ..Default::default()
+        },
+        &NoopSink,
+    )
+    .unwrap();
+    assert_eq!(fs::read(&archive).unwrap(), original);
+    assert_eq!(
+        fs::read(temp.path().join("same/same.zip/inside.txt")).unwrap(),
+        b"inside"
+    );
+}
+
+#[test]
+fn nested_root_folder_named_like_nested_archive_avoids_collision() {
+    let temp = TempDir::new().unwrap();
+    let inner_source = temp.path().join("inner.zip");
+    write_zip_entries(
+        &inner_source,
+        &[("inner.zip/", b""), ("inner.zip/inside.txt", b"nested")],
+    );
+    let inner_bytes = fs::read(&inner_source).unwrap();
+    fs::remove_file(&inner_source).unwrap();
+    let outer = temp.path().join("outer.zip");
+    write_zip_entries(&outer, &[("inner.zip", &inner_bytes)]);
+
+    let result = extract_archive(&outer, &ExtractOptions::default(), &NoopSink).unwrap();
+    assert_eq!(result.nested_archives, 1);
+    assert_eq!(
+        fs::read(temp.path().join("inner.zip")).unwrap(),
+        inner_bytes
+    );
+    assert_eq!(
+        fs::read(temp.path().join("inner/inner.zip/inside.txt")).unwrap(),
+        b"nested"
+    );
+}
+
+#[test]
+fn masked_rar_part_volumes_with_digit_mask_are_extracted() {
+    let temp = TempDir::new().unwrap();
+    let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for index in 1..=4 {
+        let source = fixture_dir.join(format!("set.part{index}.r删ar除"));
+        fs::copy(source, temp.path().join(format!("clip.part{index}.mp4"))).unwrap();
+    }
+
+    let part2 = temp.path().join("clip.part2.mp4");
+    let info = open_archive(&part2, &OpenOptions::default()).unwrap();
+    assert_eq!(info.format, ArchiveFormat::Rar);
+    assert!(info.entries.iter().any(|entry| entry.path == "sample.bin"));
+
+    let out = temp.path().join("digit-masked-rar-out");
+    extract_archive(
+        &part2,
+        &ExtractOptions {
+            mode: ExtractMode::Custom(out.clone()),
+            password: Some("unrar".to_string()),
+            propagate_motw: false,
+            nested_depth: 0,
+            ..Default::default()
+        },
+        &NoopSink,
+    )
+    .unwrap();
+    let content = fs::read(out.join("sample.bin")).unwrap();
+    assert_eq!(content.len(), 30_000);
+    assert_eq!(
+        hash_bytes(HashAlgorithm::Sha256, &content),
+        "c93736df499177b302e8d6135596c8c141b876335f2c6420d5b8f3ac768d8983"
+    );
+}
+
+#[test]
+fn classic_named_rar_volume_set_is_staged_and_extracted() {
+    let temp = TempDir::new().unwrap();
+    let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let names = ["clip.rar", "clip.r00", "clip.r01", "clip.r02"];
+    for (index, name) in names.iter().enumerate() {
+        let source = fixture_dir.join(format!("set.part{}.r删ar除", index + 1));
+        fs::copy(source, temp.path().join(name)).unwrap();
+    }
+    let info = open_archive(&temp.path().join("clip.r00"), &OpenOptions::default()).unwrap();
+    assert_eq!(info.format, ArchiveFormat::Rar);
+    assert!(info.entries.iter().any(|entry| entry.path == "sample.bin"));
+}
+
+#[test]
+fn byte_split_rar_volumes_are_merged_before_extraction() {
+    let temp = TempDir::new().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/version.rar");
+    let bytes = fs::read(&fixture).unwrap();
+    let split = bytes.len() / 2;
+    let first = temp.path().join("archive.rar.001");
+    let second = temp.path().join("archive.rar.002");
+    fs::write(&first, &bytes[..split]).unwrap();
+    fs::write(&second, &bytes[split..]).unwrap();
+
+    let info = open_archive(&second, &OpenOptions::default()).unwrap();
+    assert_eq!(info.format, ArchiveFormat::Rar);
+    assert!(info.entries.iter().any(|entry| entry.path == "VERSION"));
+    assert!(info.note.as_deref().unwrap_or_default().contains("合并"));
+
+    let out = temp.path().join("byte-split-rar-out");
+    extract_archive(
+        &second,
+        &ExtractOptions {
+            mode: ExtractMode::Custom(out.clone()),
+            propagate_motw: false,
+            nested_depth: 0,
+            ..Default::default()
+        },
+        &NoopSink,
+    )
+    .unwrap();
+    assert_eq!(fs::read(out.join("VERSION")).unwrap(), b"unrar-0.4.0");
+    assert_eq!(fs::read(&first).unwrap(), &bytes[..split]);
+    assert_eq!(fs::read(&second).unwrap(), &bytes[split..]);
+}

@@ -106,6 +106,15 @@ struct PayloadResolution {
     note: Option<String>,
 }
 
+/// 该卷文件是否以 RAR 签名开头；原生分卷的每一卷都带签名，
+/// 而单文件字节切片的后续卷从数据中间开始。
+fn is_rar_volume_file(path: &Path) -> bool {
+    let Ok(head) = crate::util::read_prefix(path, 8) else {
+        return false;
+    };
+    head.starts_with(b"Rar!\x1A\x07\x01\x00") || head.starts_with(b"Rar!\x1A\x07\x00")
+}
+
 fn resolve_payload(path: &Path) -> Result<PayloadResolution> {
     let set = crate::volumes::detect(path)?;
     let members = set
@@ -130,7 +139,7 @@ fn resolve_payload(path: &Path) -> Result<PayloadResolution> {
         });
     }
 
-    if set.is_some() {
+    if let Some(set) = &set {
         // 名称里有归档标记，或第一卷内容本身就是归档，才按分卷处理；
         // `IMG001.jpg / IMG002.jpg` 这样的同名序号文件不会被误合并。
         let sniffed = crate::sniff::sniff(first)?;
@@ -145,12 +154,25 @@ fn resolve_payload(path: &Path) -> Result<PayloadResolution> {
             .as_ref()
             .is_some_and(|sniffed| sniffed.format == ArchiveFormat::Rar)
         {
-            let first_part = crate::rar_backend::first_part(first);
-            return Ok(PayloadResolution {
-                open_path: first_part,
-                disguised: false,
-                note: Some("使用 RAR 分卷读取".to_string()),
-            });
+            // 只有 `partN`/`.rNN` 命名，或每一卷都带 RAR 头的编号文件才是
+            // libunrar 原生分卷；`.rar.001` 这类字节切片需要合并成单文件。
+            let native = match set.kind {
+                crate::volumes::VolumeKind::RarParts | crate::volumes::VolumeKind::RarClassic => {
+                    true
+                }
+                crate::volumes::VolumeKind::Numbered => members
+                    .iter()
+                    .skip(1)
+                    .all(|member| is_rar_volume_file(member)),
+            };
+            if native {
+                let first_part = crate::rar_backend::stage_volumes(&members)?;
+                return Ok(PayloadResolution {
+                    open_path: first_part,
+                    disguised: false,
+                    note: Some("使用 RAR 分卷读取".to_string()),
+                });
+            }
         }
         if !named && !content_archive {
             return Ok(PayloadResolution {

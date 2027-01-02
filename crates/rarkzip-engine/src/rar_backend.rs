@@ -36,6 +36,122 @@ pub(crate) fn first_part(path: &Path) -> PathBuf {
     }
 }
 
+/// 把 RAR 分卷以规范卷名暂存到缓存目录，返回第一卷路径。
+///
+/// libunrar 只根据当前卷文件名推导后续卷名（`NextVolumeName`），遇到
+/// `clip.part1.mp4`、`old.rar.mp4 + old.r00.mp4` 等伪装名会拼出错误卷名。
+/// 这里用硬链接把各卷按 `volume.partN.rar` 或 `volume.rar + volume.rNN`
+/// 暂存，既不改动原始分卷，也不再依赖原文件名。
+pub(crate) fn stage_volumes(members: &[PathBuf]) -> Result<PathBuf> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let Some(first) = members.first() else {
+        return Err(EngineError::Other("RAR 分卷集合为空".to_string()));
+    };
+    if members.len() == 1 {
+        return Ok(first.clone());
+    }
+    let new_numbering = rar_new_numbering(first)?;
+    let names: Vec<String> = if new_numbering {
+        (0..members.len())
+            .map(|index| format!("volume.part{}.rar", index + 1))
+            .collect()
+    } else {
+        (0..members.len())
+            .map(|index| {
+                if index == 0 {
+                    "volume.rar".to_string()
+                } else {
+                    format!("volume.r{:02}", index - 1)
+                }
+            })
+            .collect()
+    };
+
+    let mut hasher = DefaultHasher::new();
+    let mut total = 0u64;
+    for member in members {
+        let metadata = std::fs::metadata(to_extended(member))?;
+        std::fs::canonicalize(to_extended(member))
+            .unwrap_or_else(|_| member.clone())
+            .hash(&mut hasher);
+        metadata.len().hash(&mut hasher);
+        total = total.wrapping_add(metadata.len());
+        metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos())
+            .hash(&mut hasher);
+    }
+    total.hash(&mut hasher);
+    let hash = hasher.finish();
+    let cache_dir = std::env::temp_dir()
+        .join("RarkZip")
+        .join("rar-volumes")
+        .join(format!("{hash:016x}"));
+    if ensure_staged(&cache_dir, members, &names, false)? {
+        return Ok(cache_dir.join(&names[0]));
+    }
+
+    // 跨盘时临时目录无法硬链接，改在同盘的分卷目录内暂存。
+    let parent = first
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let fallback_dir = parent.join(format!(".rarkzip-rar-{hash:016x}"));
+    ensure_staged(&fallback_dir, members, &names, true)?;
+    Ok(fallback_dir.join(&names[0]))
+}
+
+fn rar_new_numbering(path: &Path) -> Result<bool> {
+    let head = crate::util::read_prefix(path, 12)?;
+    if head.starts_with(b"Rar!\x1A\x07\x01\x00") {
+        return Ok(true);
+    }
+    if head.starts_with(b"Rar!\x1A\x07\x00") && head.len() >= 12 {
+        let flags = u16::from_le_bytes([head[10], head[11]]);
+        return Ok(flags & 0x0010 != 0);
+    }
+    Ok(true)
+}
+
+fn ensure_staged(
+    directory: &Path,
+    members: &[PathBuf],
+    names: &[String],
+    allow_copy: bool,
+) -> Result<bool> {
+    let complete = names.iter().zip(members.iter()).all(|(name, member)| {
+        let staged = directory.join(name);
+        staged
+            .metadata()
+            .ok()
+            .zip(member.metadata().ok())
+            .is_some_and(|(staged, source)| staged.len() == source.len())
+    });
+    if complete {
+        return Ok(true);
+    }
+    if directory.exists() {
+        let _ = std::fs::remove_dir_all(to_extended(directory));
+    }
+    std::fs::create_dir_all(to_extended(directory))?;
+    for (name, member) in names.iter().zip(members.iter()) {
+        let staged = directory.join(name);
+        if std::fs::hard_link(to_extended(member), to_extended(&staged)).is_err() {
+            if allow_copy {
+                std::fs::copy(to_extended(member), to_extended(&staged))?;
+            } else {
+                let _ = std::fs::remove_dir_all(to_extended(directory));
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn header_path(header: &FileHeader) -> String {
     normalize_entry_name(&header.filename.to_string_lossy().replace('\\', "/"))
 }
